@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   entry_no TEXT NOT NULL UNIQUE,
   source_type TEXT NOT NULL CHECK (source_type IN ('manual','sale','purchase','payment','expense','return','opening','reversal')),
   source_id TEXT,
-  status TEXT NOT NULL CHECK (status IN ('draft','posted','reversed')),
+  status TEXT NOT NULL CHECK (status IN ('draft','posted')),
   description TEXT,
   occurred_at TEXT NOT NULL,
   posted_at TEXT,
@@ -111,7 +111,7 @@ CREATE INDEX IF NOT EXISTS journal_lines_account_idx ON journal_lines(account_id
 -- A posted journal is immutable. Corrections must be new reversal/adjustment entries.
 CREATE TRIGGER IF NOT EXISTS journal_entries_prevent_posted_update
 BEFORE UPDATE ON journal_entries
-WHEN OLD.status IN ('posted','reversed')
+WHEN OLD.status = 'posted'
 BEGIN
   SELECT RAISE(ABORT, 'posted journal entries are immutable');
 END;
