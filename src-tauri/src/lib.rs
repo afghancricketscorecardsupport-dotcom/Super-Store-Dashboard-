@@ -1,5 +1,5 @@
 use rusqlite::types::Value as SqlValue;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::{collections::HashMap, fs, path::PathBuf, sync::Mutex};
 use super_store_sqlite_worker::{RunResult, SqliteWorker, Transaction};
@@ -34,21 +34,12 @@ impl From<RunResult> for IpcRunResult {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SqlRequest {
-    sql: String,
-    #[serde(default)]
-    params: Vec<JsonValue>,
-    transaction_token: Option<String>,
-}
-
 fn db_error(error: impl std::fmt::Display) -> String { error.to_string() }
 
 fn sqlite_params(values: Vec<JsonValue>) -> Result<Vec<SqlValue>, String> {
     values.into_iter().map(|value| match value {
         JsonValue::Null => Ok(SqlValue::Null),
-        JsonValue::Bool(value) => Ok(SqlValue::Integer(i64::from(value))),
+        JsonValue::Bool(value) => Ok(SqlValue::Integer(if value { 1 } else { 0 })),
         JsonValue::Number(value) => {
             if let Some(integer) = value.as_i64() { Ok(SqlValue::Integer(integer)) }
             else if let Some(real) = value.as_f64() {
@@ -119,30 +110,30 @@ fn sqlite_exec(sql: String, transaction_token: Option<String>, state: State<'_, 
 }
 
 #[tauri::command]
-fn sqlite_run(request: SqlRequest, state: State<'_, DesktopState>) -> Result<IpcRunResult, String> {
-    let params = sqlite_params(request.params)?;
-    let result = match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, token, |tx| tx.run(request.sql, params))?,
-        None => state.worker.run(request.sql, params).map_err(db_error)?,
+fn sqlite_run(sql: String, params: Vec<JsonValue>, transaction_token: Option<String>, state: State<'_, DesktopState>) -> Result<IpcRunResult, String> {
+    let params = sqlite_params(params)?;
+    let result = match transaction_token.as_deref() {
+        Some(token) => with_transaction(&state, token, |tx| tx.run(sql, params))?,
+        None => state.worker.run(sql, params).map_err(db_error)?,
     };
     Ok(result.into())
 }
 
 #[tauri::command]
-fn sqlite_get(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Option<JsonValue>, String> {
-    let params = sqlite_params(request.params)?;
-    match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, token, |tx| tx.get(request.sql, params)),
-        None => state.worker.get(request.sql, params).map_err(db_error),
+fn sqlite_get(sql: String, params: Vec<JsonValue>, transaction_token: Option<String>, state: State<'_, DesktopState>) -> Result<Option<JsonValue>, String> {
+    let params = sqlite_params(params)?;
+    match transaction_token.as_deref() {
+        Some(token) => with_transaction(&state, token, |tx| tx.get(sql, params)),
+        None => state.worker.get(sql, params).map_err(db_error),
     }
 }
 
 #[tauri::command]
-fn sqlite_all(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Vec<JsonValue>, String> {
-    let params = sqlite_params(request.params)?;
-    match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, token, |tx| tx.all(request.sql, params)),
-        None => state.worker.all(request.sql, params).map_err(db_error),
+fn sqlite_all(sql: String, params: Vec<JsonValue>, transaction_token: Option<String>, state: State<'_, DesktopState>) -> Result<Vec<JsonValue>, String> {
+    let params = sqlite_params(params)?;
+    match transaction_token.as_deref() {
+        Some(token) => with_transaction(&state, token, |tx| tx.all(sql, params)),
+        None => state.worker.all(sql, params).map_err(db_error),
     }
 }
 
