@@ -79,7 +79,7 @@ impl SqliteWorker {
 }
 pub struct Transaction { worker: SqliteWorker, token: Option<String> }
 impl Transaction {
-    fn token(&self) -> Result<String, WorkerError> { self.token.clone().ok_or(WorkerError::InvalidToken) }
+    pub fn token(&self) -> Result<String, WorkerError> { self.token.clone().ok_or(WorkerError::InvalidToken) }
     pub fn exec(&self, sql: impl Into<String>) -> Result<(), WorkerError> {
         let token = self.token()?;
         self.worker.ask(|r| Request::Exec(sql.into(), Some(token), r))
