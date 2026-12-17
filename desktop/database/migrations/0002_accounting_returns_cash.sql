@@ -118,7 +118,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS journal_entries_prevent_posted_delete
 BEFORE DELETE ON journal_entries
-WHEN OLD.status IN ('posted','reversed')
+WHEN OLD.status = 'posted'
 BEGIN
   SELECT RAISE(ABORT, 'posted journal entries cannot be deleted');
 END;
