@@ -41,6 +41,11 @@ export default function LocalDesktopApp() {
     setProducts(await activeStore.products.list(term, 200, 0));
   }, []);
 
+  const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
+    const rows = await activeStore.parties.list(kind, term, 200, 0);
+    if (kind === "customer") setCustomers(rows); else setSuppliers(rows);
+  }, []);
+
   useEffect(() => {
     let active = true;
     getLocalStore().then(async localStore => {
@@ -57,11 +62,6 @@ export default function LocalDesktopApp() {
     });
     return () => { active = false; };
   }, [loadProducts, loadParties]);
-
-  const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
-    const rows = await activeStore.parties.list(kind, term, 200, 0);
-    if (kind === "customer") setCustomers(rows); else setSuppliers(rows);
-  }, []);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
