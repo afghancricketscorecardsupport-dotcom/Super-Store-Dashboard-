@@ -1,6 +1,8 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { Activity, BarChart3, CalendarDays, CircleDollarSign, LogOut, RefreshCw, ShieldCheck, Store } from "lucide-react";
-import { api, ApiRequestError, Owner, ProfitabilityReport } from "./lib/api";
+import { api, ApiRequestError } from "./lib/api";
+import type { Owner, ProfitabilityReport } from "./lib/api";
 
 function money(value: string): string {
   const amount = Number(value);
