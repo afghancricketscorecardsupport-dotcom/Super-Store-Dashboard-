@@ -1,8 +1,15 @@
 import { LOCAL_MIGRATIONS, type SqlMigration } from "./migrations";
 
+export interface SqliteRunResult {
+  changes: number;
+  lastInsertRowId?: number;
+}
+
 export interface SqliteTransaction {
   exec(sql: string): Promise<void>;
+  run(sql: string, params?: readonly unknown[]): Promise<SqliteRunResult>;
   get<T>(sql: string, params?: readonly unknown[]): Promise<T | undefined>;
+  all<T>(sql: string, params?: readonly unknown[]): Promise<T[]>;
 }
 
 export interface SqliteDatabase extends SqliteTransaction {
