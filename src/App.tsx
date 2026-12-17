@@ -1,59 +1,111 @@
-import { useState } from "react";
-import {
-  Activity, BarChart3, Boxes, ClipboardList, LayoutDashboard,
-  Package, Search, Settings, ShoppingCart, Truck, Users, Wallet, Bell,
-  ChevronDown, ArrowUpRight, ArrowDownRight, MoreHorizontal
-} from "lucide-react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Activity, BarChart3, CalendarDays, CircleDollarSign, LogOut, RefreshCw, ShieldCheck, Store } from "lucide-react";
+import { api, ApiRequestError, Owner, ProfitabilityReport } from "./lib/api";
 
-const nav = [
-  { label: "Overview", icon: LayoutDashboard },
-  { label: "Point of Sale", icon: ShoppingCart },
-  { label: "Products", icon: Package },
-  { label: "Inventory", icon: Boxes },
-  { label: "Purchases", icon: Truck },
-  { label: "Customers", icon: Users },
-  { label: "Suppliers", icon: ClipboardList },
-  { label: "Finance", icon: Wallet },
-  { label: "Reports", icon: BarChart3 },
-];
-const metrics = [
-  { label: "Total revenue", value: "$24,680.00", change: "+12.8%", up: true, icon: Wallet },
-  { label: "Total orders", value: "1,284", change: "+8.2%", up: true, icon: ShoppingCart },
-  { label: "Products", value: "3,842", change: "+3.1%", up: true, icon: Package },
-  { label: "Low stock items", value: "28", change: "-4.5%", up: false, icon: Activity },
-];
-const orders = [
-  ["#SS-10482", "Olivia Martin", "17 Dec 2026", "$248.00", "Completed"],
-  ["#SS-10481", "James Wilson", "17 Dec 2026", "$86.50", "Processing"],
-  ["#SS-10480", "Sophia Garcia", "16 Dec 2026", "$412.75", "Completed"],
-  ["#SS-10479", "Liam Anderson", "16 Dec 2026", "$54.00", "Pending"],
-  ["#SS-10478", "Ava Thompson", "16 Dec 2026", "$129.90", "Completed"],
-];
+function money(value: string): string {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount) : value;
+}
+function dateOffset(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
 export default function App() {
-  const [active, setActive] = useState("Overview");
-  const [query, setQuery] = useState("");
-  const filtered = orders.filter(row => row.join(" ").toLowerCase().includes(query.toLowerCase()));
-  return <div className="shell">
-    <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">S</div><div><strong>Super Store</strong><small>MANAGEMENT SYSTEM</small></div></div>
-      <div className="store-switch"><div className="store-avatar">MS</div><div><b>My Store</b><small>Retail workspace</small></div><ChevronDown size={16}/></div>
-      <p className="nav-caption">WORKSPACE</p>
-      <nav>{nav.map(item => <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => setActive(item.label)}><item.icon size={18}/><span>{item.label}</span>{item.label === "Inventory" && <i>28</i>}</button>)}</nav>
-      <p className="nav-caption bottom-caption">PREFERENCES</p>
-      <button className="nav-item"><Settings size={18}/><span>Settings</span></button>
-      <div className="sidebar-footer"><div className="avatar">AD</div><div><b>Store Admin</b><small>Administrator</small></div><MoreHorizontal size={18}/></div>
-    </aside>
-    <main className="main">
-      <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><label className="search"><Search size={17}/><input placeholder="Search anything..." value={query} onChange={e => setQuery(e.target.value)}/><kbd>⌘ K</kbd></label><button className="icon-button" aria-label="Notifications"><Bell size={19}/><em/></button><div className="date">Thursday, December 17, 2026</div></div></header>
-      <section className="content">
-        <div className="welcome"><div><div className="eyebrow">THURSDAY, DECEMBER 17, 2026</div><h1>Good morning, Admin <span>✦</span></h1><p>Here’s what’s happening with your store today.</p></div><button className="primary"><ShoppingCart size={17}/> New sale</button></div>
-        <div className="section-heading"><div><h2>Overview</h2><p>Your store performance at a glance</p></div><button className="outline">Last 30 days <ChevronDown size={15}/></button></div>
-        <div className="metrics">{metrics.map(m => <article className="metric" key={m.label}><div className="metric-top"><span>{m.label}</span><div className="metric-icon"><m.icon size={18}/></div></div><strong>{m.value}</strong><div className="metric-foot"><span className={m.up ? "positive" : "negative"}>{m.up ? <ArrowUpRight size={14}/> : <ArrowDownRight size={14}/>} {m.change}</span><span>vs last month</span></div></article>)}</div>
-        <div className="panel-grid"><article className="panel sales-panel"><div className="panel-head"><div><h3>Sales overview</h3><p>Revenue performance over time</p></div><button className="outline">This week <ChevronDown size={14}/></button></div><div className="chart-legend"><span><i className="dot blue"/> Revenue</span><span><i className="dot pale"/> Orders</span></div><div className="chart"><div className="y-labels"><span>$8k</span><span>$6k</span><span>$4k</span><span>$2k</span><span>$0</span></div><div className="plot"><div className="grid-lines"><i/><i/><i/><i/><i/></div><svg viewBox="0 0 700 210" preserveAspectRatio="none" role="img" aria-label="Illustrative weekly revenue trend"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#5277ed" stopOpacity=".22"/><stop offset="100%" stopColor="#5277ed" stopOpacity="0"/></linearGradient></defs><path d="M0 165 C45 150 55 125 100 137 S160 155 200 112 S260 130 300 95 S360 112 400 72 S460 94 500 58 S560 82 600 43 S660 56 700 22 L700 210 L0 210Z" fill="url(#fill)"/><path d="M0 165 C45 150 55 125 100 137 S160 155 200 112 S260 130 300 95 S360 112 400 72 S460 94 500 58 S560 82 600 43 S660 56 700 22" fill="none" stroke="#5277ed" strokeWidth="3" vectorEffect="non-scaling-stroke"/></svg><div className="x-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div></div></article>
-          <article className="panel stock-panel"><div className="panel-head"><div><h3>Inventory status</h3><p>Current stock distribution</p></div><button className="more"><MoreHorizontal/></button></div><div className="donut-wrap"><div className="donut"><div><strong>3,842</strong><small>Total items</small></div></div></div><div className="stock-legend"><div><i className="dot green"/> In stock <b>3,412</b></div><div><i className="dot amber"/> Low stock <b>28</b></div><div><i className="dot red"/> Out of stock <b>402</b></div></div></article></div>
-        <article className="panel orders-panel"><div className="panel-head"><div><h3>Recent orders</h3><p>Latest transactions from your store</p></div><button className="text-link">View all <ArrowUpRight size={15}/></button></div><div className="table-wrap"><table><thead><tr><th>ORDER ID</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody>{filtered.map(row => <tr key={row[0]}><td className="order-id">{row[0]}</td><td>{row[1]}</td><td>{row[2]}</td><td className="amount">{row[3]}</td><td><span className={"status " + row[4].toLowerCase()}>{row[4]}</span></td><td><button className="more"><MoreHorizontal size={17}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">No matching orders found.</div>}</div></article>
-        <footer>© 2026 Super Store. All rights reserved. <span>Secure store operations</span></footer>
+  const [owner, setOwner] = useState<Owner | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [from, setFrom] = useState(dateOffset(29));
+  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [report, setReport] = useState<ProfitabilityReport | null>(null);
+  const [reportError, setReportError] = useState("");
+  const [groupBy, setGroupBy] = useState<"day" | "month">("day");
+
+  const loadReport = useCallback(async () => {
+    setReportError("");
+    try {
+      const data = await api.profitability({ from, to, groupBy });
+      setReport(data);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        setOwner(null);
+        setReport(null);
+        setError("ستاسې ناسته پای ته رسېدلې؛ بیا ننوځئ.");
+      } else {
+        setReportError(err instanceof Error ? err.message : "راپور ترلاسه نه شو.");
+      }
+    }
+  }, [from, to, groupBy]);
+
+  useEffect(() => {
+    let active = true;
+    api.currentOwner().then(result => { if (active) setOwner(result.owner); })
+      .catch(() => { if (active) setOwner(null); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (owner) void loadReport();
+  }, [owner, loadReport]);
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      const result = await api.login(email, password);
+      setOwner(result.owner);
+      setPassword("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ننوتل بریالي نه شول.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleLogout() {
+    setBusy(true);
+    try { await api.logout(); } finally { setOwner(null); setReport(null); setBusy(false); }
+  }
+
+  if (checking) return <main className="auth-screen"><div className="auth-card"><div className="brand-mark">S</div><p>د Super Store خوندي اتصال کتل کېږي…</p></div></main>;
+
+  if (!owner) return <main className="auth-screen">
+    <form className="auth-card" onSubmit={handleLogin}>
+      <div className="auth-brand"><div className="brand-mark">S</div><div><strong>Super Store</strong><small>د پلورنځي مدیریت</small></div></div>
+      <div className="auth-icon"><ShieldCheck size={22}/></div>
+      <h1>د مالک ننوتل</h1>
+      <p className="auth-subtitle">یوازې د پلورنځي مالک کولای شي سیستم ته ننوځي.</p>
+      <label>برېښنالیک<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="owner@example.com"/></label>
+      <label>پټنوم<input type="password" autoComplete="current-password" minLength={12} required value={password} onChange={e => setPassword(e.target.value)} placeholder="لږ تر لږه ۱۲ توري"/></label>
+      {error && <div className="error-message" role="alert">{error}</div>}
+      <button className="login-button" disabled={busy}>{busy ? "مهرباني وکړئ…" : "سیستم ته ننوتل"}</button>
+      <div className="auth-foot"><ShieldCheck size={14}/> خوندي مالک حساب · د کارکوونکو حسابونه نشته</div>
+    </form>
+  </main>;
+
+  const totals = report?.totals;
+  const cards = [
+    ["خالص عاید", totals?.net_revenue, CircleDollarSign],
+    ["د پلور ګټه", totals?.gross_profit, BarChart3],
+    ["عملیاتي لګښتونه", totals?.operating_expenses, Activity],
+    ["خالصه ګټه", totals?.net_profit, Store],
+  ] as const;
+
+  return <div className="owner-shell">
+    <header className="owner-topbar"><div className="auth-brand"><div className="brand-mark">S</div><div><strong>Super Store</strong><small>د پلورنځي مدیریت</small></div></div><div className="owner-actions"><span>{owner.email}</span><button className="logout-button" onClick={handleLogout} disabled={busy}><LogOut size={16}/> وتل</button></div></header>
+    <main className="owner-content">
+      <section className="report-heading"><div><span className="eyebrow">د مالک کاري ډشبورډ</span><h1>مالي راپورونه</h1><p>دا شمېرې د ډیټابېس له ثبت شوو حسابدارۍ اسنادو څخه راځي.</p></div><button className="refresh-button" onClick={() => void loadReport()}><RefreshCw size={16}/> تازه کول</button></section>
+      <section className="filter-panel"><label><CalendarDays size={15}/> له نېټې<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)}/></label><label>تر نېټې<input type="date" value={to} min={from} onChange={e => setTo(e.target.value)}/></label><label>ګروپ کول<select value={groupBy} onChange={e => setGroupBy(e.target.value as "day" | "month")}><option value="day">ورځنی</option><option value="month">میاشتنی</option></select></label></section>
+      {reportError && <div className="error-message report-error" role="alert">{reportError}</div>}
+      <section className="report-cards">{cards.map(([label, value, Icon]) => <article className="report-card" key={label}><div><span>{label}</span><Icon size={19}/></div><strong>{value === undefined ? "—" : money(value)}</strong><small>{report ? "د ټاکلې مودې راپور" : "د راپور د بارېدو په تمه"}</small></article>)}</section>
+      <section className="report-table panel"><div className="report-table-head"><div><h2>د عاید او ګټې تفصیل</h2><p>د ثبت شوو ژورنالونو پر بنسټ</p></div>{report && <span className="basis-tag">حسابداري ثبتونه</span>}</div>
+        {!report && !reportError ? <div className="empty">راپور بارېږي…</div> : report?.series.length ? <div className="table-wrap"><table><thead><tr><th>موده</th><th>پلور</th><th>بېرته ستنول</th><th>د توکو لګښت</th><th>ناخالصه ګټه</th><th>عملیاتي لګښت</th><th>خالصه ګټه</th></tr></thead><tbody>{report.series.map(row => <tr key={row.period}><td>{row.period}</td><td>{money(row.sales_revenue)}</td><td>{money(row.sales_returns)}</td><td>{money(row.cost_of_goods_sold)}</td><td>{money(row.gross_profit)}</td><td>{money(row.operating_expenses)}</td><td className="profit-value">{money(row.net_profit)}</td></tr>)}</tbody></table></div> : <div className="empty">{report ? "په دې موده کې حسابداري ثبتونه نشته." : "راپور نشو لوستلای."}</div>}
+        {report?.note && <p className="report-note">یادونه: {report.note}</p>}
       </section>
+      <footer className="owner-footer">© 2026 Super Store <span>خوندي مالک حساب</span></footer>
     </main>
   </div>;
 }
