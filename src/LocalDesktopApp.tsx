@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { getLocalStore, type LocalStore } from "./lib/local-db/local-store";
+import type { LocalBusinessProfile } from "./lib/local-db/workspace-repository";
+import type { LocalProduct } from "./lib/local-db/product-repository";
+
+function formatMoney(minor: number, profile: LocalBusinessProfile): string {
+  return new Intl.NumberFormat("ps-AF", {
+    style: "currency",
+    currency: profile.base_currency,
+    minimumFractionDigits: profile.currency_exponent,
+    maximumFractionDigits: profile.currency_exponent,
+  }).format(minor / (10 ** profile.currency_exponent));
+}
+
+export default function LocalDesktopApp() {
+  const [store, setStore] = useState<LocalStore | null>(null);
+  const [profile, setProfile] = useState<LocalBusinessProfile | null>(null);
+  const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [search, setSearch] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [currency, setCurrency] = useState("AFN");
+  const [productName, setProductName] = useState("");
+  const [sku, setSku] = useState("");
+  const [salePrice, setSalePrice] = useState("");
+  const [purchaseCost, setPurchaseCost] = useState("");
+  const [unit, setUnit] = useState("piece");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const loadProducts = useCallback(async (activeStore: LocalStore, term = "") => {
+    setProducts(await activeStore.products.list(term, 200, 0));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getLocalStore().then(async localStore => {
+      const business = await localStore.workspace.getBusinessProfile();
+      if (!active) return;
+      setStore(localStore);
+      setProfile(business ?? null);
+      if (business) await loadProducts(localStore);
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
+    });
+    return () => { active = false; };
+  }, [loadProducts]);
+
+  const currencyExponent = profile?.currency_exponent ?? 2;
+  const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
+
+  async function saveBusiness(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const saved = await store.workspace.saveBusinessProfile({
+        businessName, baseCurrency: currency, currencyExponent: 2, timezone: "Asia/Kabul",
+      });
+      setProfile(saved);
+      setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
+      await loadProducts(store);
+    } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
+    finally { setBusy(false); }
+  }
+
+  async function addProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store || !profile) return;
+    const sale = Number(salePrice);
+    const cost = purchaseCost.trim() ? Number(purchaseCost) : 0;
+    if (!Number.isFinite(sale) || sale < 0 || !Number.isFinite(cost) || cost < 0 ||
+        !Number.isSafeInteger(Math.round(sale * multiplier)) ||
+        !Number.isSafeInteger(Math.round(cost * multiplier))) {
+      setError("د پلور او پېرود بیې باید سمې او له صفر څخه کمې نه وي."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.products.create({
+        name: productName, sku: sku || null, unitName: unit,
+        salePriceMinor: Math.round(sale * multiplier),
+        purchaseCostMinor: Math.round(cost * multiplier),
+      });
+      setProductName(""); setSku(""); setSalePrice(""); setPurchaseCost("");
+      await loadProducts(store, search);
+      setNotice("توکی په محلي ډیټابېس کې ثبت شو.");
+    } catch (err) { setError(err instanceof Error ? err.message : "توکی ثبت نه شو."); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="local-shell" dir="rtl">
+    <header className="local-topbar">
+      <div className="local-brand"><span className="local-mark">S</span><div><strong>Super Store</strong><small>محلي او آفلاین مدیریت</small></div></div>
+      <div className="local-status"><span className="local-status-dot"/> محلي ډیټابېس فعال · انټرنېټ ته اړتیا نشته</div>
+    </header>
+    <main className="local-content">
+      {!profile ? <section className="local-card local-setup">
+        <span className="local-eyebrow">لومړی ګام</span><h1>خپل کاروبار تنظیم کړئ</h1>
+        <p>دا معلومات یوازې د همدې کمپیوټر په شخصي ډیټابېس کې ساتل کېږي.</p>
+        <form onSubmit={saveBusiness}>
+          <label>د کاروبار نوم<input required maxLength={160} value={businessName} onChange={e=>setBusinessName(e.target.value)} placeholder="لکه: احمدي مارکېټ"/></label>
+          <label>اساسي اسعار<select value={currency} onChange={e=>setCurrency(e.target.value)}><option value="AFN">افغانۍ (AFN)</option><option value="USD">امریکايي ډالر (USD)</option><option value="PKR">پاکستانۍ کلدارې (PKR)</option><option value="EUR">یورو (EUR)</option><option value="INR">هندي روپۍ (INR)</option></select></label>
+          {error && <p className="local-error" role="alert">{error}</p>}
+          <button className="local-primary" disabled={busy || !store}>{busy ? "خوندي کېږي…" : "تنظیمات خوندي کړئ"}</button>
+        </form>
+      </section> : <>
+        <section className="local-welcome"><div><span className="local-eyebrow">د مالک کاري ځای</span><h1>{profile.business_name}</h1><p>ستاسې معلومات په دې وسیله کې محلي ساتل کېږي.</p></div><span className="local-currency">{profile.base_currency}</span></section>
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>نوی توکی ثبتول</h2><p>د محصول بنسټیز معلومات او بیې</p></div></div>
+          <form className="local-product-form" onSubmit={addProduct}>
+            <label>د توکي نوم<input required maxLength={180} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="د توکي نوم"/></label>
+            <label>SKU / کوډ<input maxLength={80} value={sku} onChange={e=>setSku(e.target.value)} placeholder="اختیاري"/></label>
+            <label>واحد<select value={unit} onChange={e=>setUnit(e.target.value)}><option value="piece">دانه</option><option value="kg">کیلوګرام</option><option value="liter">لیتر</option><option value="box">بکس</option><option value="pack">پاکټ</option></select></label>
+            <label>د پلور بیه ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={salePrice} onChange={e=>setSalePrice(e.target.value)} placeholder="0.00"/></label>
+            <label>د پېرود لګښت ({profile.base_currency})<input type="number" min="0" step={1/multiplier} value={purchaseCost} onChange={e=>setPurchaseCost(e.target.value)} placeholder="0.00"/></label>
+            <button className="local-primary" disabled={busy}>{busy ? "ثبتېږي…" : "توکی ثبت کړئ"}</button>
+          </form>
+        </section>
+        <section className="local-card local-products">
+          <div className="local-section-head"><div><h2>د توکو لېست</h2><p>{products.length} ثبت شوي توکي (تر ۲۰۰ پورې)</p></div><input className="local-search" value={search} onChange={async e=>{const term=e.target.value;setSearch(term);if(store)await loadProducts(store,term);}} placeholder="د توکي نوم یا کوډ ولټوئ…"/></div>
+          {products.length ? <div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>کوډ</th><th>واحد</th><th>د پلور بیه</th><th>د پېرود لګښت</th></tr></thead><tbody>{products.map(product=><tr key={product.id}><td>{product.name}</td><td>{product.sku || "—"}</td><td>{product.unit_name}</td><td>{formatMoney(product.sale_price_minor,profile)}</td><td>{formatMoney(product.purchase_cost_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه توکي نه دي ثبت شوي.</div>}
+        </section>
+      </>}
+      {error && profile && <p className="local-error" role="alert">{error}</p>}
+      {notice && <p className="local-notice" role="status">{notice}</p>}
+      <footer className="local-footer">Super Store · آفلاین لومړی · د معلوماتو مالک تاسې یاست</footer>
+    </main>
+  </div>;
+}
