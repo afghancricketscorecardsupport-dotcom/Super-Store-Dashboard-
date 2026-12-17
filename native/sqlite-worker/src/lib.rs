@@ -17,7 +17,8 @@ impl From<rusqlite::Error> for WorkerError {
 enum Request {
     Exec(String, Option<String>, Sender<Result<(), WorkerError>>),
     Run(String, Vec<SqlValue>, Option<String>, Sender<Result<RunResult, WorkerError>>),
-    ScalarI64(String, Vec<SqlValue>, Option<String>, Sender<Result<i64, WorkerError>>),\n    Begin(Sender<Result<String, WorkerError>>),
+    ScalarI64(String, Vec<SqlValue>, Option<String>, Sender<Result<i64, WorkerError>>),
+    Begin(Sender<Result<String, WorkerError>>),
     Commit(String, Sender<Result<(), WorkerError>>),
     Rollback(String, Sender<Result<(), WorkerError>>),
 }
@@ -58,7 +59,10 @@ impl SqliteWorker {
     pub fn run(&self, sql: impl Into<String>, params: Vec<SqlValue>) -> Result<RunResult, WorkerError> {
         self.ask(|r| Request::Run(sql.into(), params, None, r))
     }
-    pub fn scalar_i64(&self, sql: impl Into<String>, params: Vec<SqlValue>) -> Result<i64, WorkerError> {\n        self.ask(|r| Request::ScalarI64(sql.into(), params, None, r))\n    }\n    pub fn begin(&self) -> Result<Transaction, WorkerError> {
+    pub fn scalar_i64(&self, sql: impl Into<String>, params: Vec<SqlValue>) -> Result<i64, WorkerError> {
+        self.ask(|r| Request::ScalarI64(sql.into(), params, None, r))
+    }
+    pub fn begin(&self) -> Result<Transaction, WorkerError> {
         let token = self.ask(Request::Begin)?;
         Ok(Transaction { worker: self.clone(), token: Some(token) })
     }
@@ -113,7 +117,13 @@ fn worker_loop(conn: &mut Connection, rx: Receiver<Request>) {
             }
         } else { match rx.recv() { Ok(r) => r, Err(_) => break } };
         match request {
-            Request::ScalarI64(sql, params, token, reply) => {\n                let result = authorize(&active, token.as_deref()).and_then(|_| {\n                    conn.query_row(&sql, params_from_iter(params.iter()), |row| row.get::<_, i64>(0)).map_err(WorkerError::from)\n                });\n                let _ = reply.send(result);\n            }\n            Request::Begin(reply) => {
+            Request::ScalarI64(sql, params, token, reply) => {
+                let result = authorize(&active, token.as_deref()).and_then(|_| {
+                    conn.query_row(&sql, params_from_iter(params.iter()), |row| row.get::<_, i64>(0)).map_err(WorkerError::from)
+                });
+                let _ = reply.send(result);
+            }
+            Request::Begin(reply) => {
                 let result = if active.is_some() { Err(WorkerError::Busy) } else {
                     conn.execute_batch("BEGIN IMMEDIATE").map_err(WorkerError::from).map(|_| {
                         let t = Uuid::new_v4().to_string(); active = Some(t.clone()); t
