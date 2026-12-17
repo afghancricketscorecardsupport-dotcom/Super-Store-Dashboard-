@@ -20,6 +20,7 @@ export default function LocalDesktopApp() {
   const [products, setProducts] = useState<LocalProduct[]>([]);
   const [categories, setCategories] = useState<LocalCategory[]>([]);
   const [categoryName, setCategoryName] = useState("");
+  const [productCategoryId, setProductCategoryId] = useState("");
   const [customers, setCustomers] = useState<LocalParty[]>([]);
   const [suppliers, setSuppliers] = useState<LocalParty[]>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
@@ -112,11 +113,11 @@ export default function LocalDesktopApp() {
     setBusy(true); setError(""); setNotice("");
     try {
       await store.products.create({
-        name: productName, sku: sku || null, unitName: unit,
+        name: productName, sku: sku || null, categoryId: productCategoryId || null, unitName: unit,
         salePriceMinor: Math.round(sale * multiplier),
         purchaseCostMinor: Math.round(cost * multiplier),
       });
-      setProductName(""); setSku(""); setSalePrice(""); setPurchaseCost("");
+      setProductName(""); setSku(""); setSalePrice(""); setPurchaseCost(""); setProductCategoryId("");
       await loadProducts(store, search);
       setNotice("توکی په محلي ډیټابېس کې ثبت شو.");
     } catch (err) { setError(err instanceof Error ? err.message : "توکی ثبت نه شو."); }
@@ -169,6 +170,7 @@ export default function LocalDesktopApp() {
           <form className="local-product-form" onSubmit={addProduct}>
             <label>د توکي نوم<input required maxLength={180} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="د توکي نوم"/></label>
             <label>SKU / کوډ<input maxLength={80} value={sku} onChange={e=>setSku(e.target.value)} placeholder="اختیاري"/></label>
+            <label>کټګوري<select value={productCategoryId} onChange={e=>setProductCategoryId(e.target.value)}><option value="">بې‌کټګورۍ</option>{categories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label>واحد<select value={unit} onChange={e=>setUnit(e.target.value)}><option value="piece">دانه</option><option value="kg">کیلوګرام</option><option value="liter">لیتر</option><option value="box">بکس</option><option value="pack">پاکټ</option></select></label>
             <label>د پلور بیه ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={salePrice} onChange={e=>setSalePrice(e.target.value)} placeholder="0.00"/></label>
             <label>د پېرود لګښت ({profile.base_currency})<input type="number" min="0" step={1/multiplier} value={purchaseCost} onChange={e=>setPurchaseCost(e.target.value)} placeholder="0.00"/></label>
