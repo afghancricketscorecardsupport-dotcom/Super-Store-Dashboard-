@@ -90,14 +90,18 @@ export class LocalPurchaseRepository {
           [`system-account-${code}`, code, name, type, timestamp, timestamp],
         );
       }
-      const accounts = await tx.all<{ id: string; code: string }>(
-        "SELECT id, code FROM accounts WHERE code IN ('1200','1000','2000')",
+      const accounts = await tx.all<{ id: string; code: string; account_type: string }>(
+        "SELECT id, code, account_type FROM accounts WHERE code IN ('1200','1000','2000')",
       );
       const accountId = new Map(accounts.map(account => [account.code, account.id]));
       const inventoryAccount = accountId.get("1200");
       const cashAccount = accountId.get("1000");
       const payableAccount = accountId.get("2000");
       if (!inventoryAccount || !cashAccount || !payableAccount) throw new Error("Required purchase accounts could not be initialized.");
+      const accountTypes = new Map(accounts.map(account => [account.code, account.account_type]));
+      if (accountTypes.get("1200") !== "asset" || accountTypes.get("1000") !== "asset" || accountTypes.get("2000") !== "liability") {
+        throw new Error("The existing chart of accounts uses incompatible types for purchase system accounts.");
+      }
 
       await tx.run(
         `INSERT INTO purchases
@@ -191,7 +195,7 @@ export class LocalPurchaseRepository {
       await tx.run(
         `INSERT INTO sync_outbox (operation_id, entity_type, entity_id, operation_type, payload_json, created_at)
          VALUES (?, 'purchase', ?, 'purchase.posted', ?, ?)`,
-        [id(), purchaseId, JSON.stringify({ purchaseId, referenceNo }), timestamp],
+        [id(), purchaseId, JSON.stringify({ purchaseId, referenceNo, supplierId: input.supplierId ?? null, subtotalMinor: subtotal, discountMinor: discount, totalMinor: total, paidMinor: paid, paymentMethod: paid > 0 ? input.paymentMethod!.trim() : null, occurredAt, note, lines: normalized.map(line => ({ productId: line.productId, quantityMilli: line.quantityMilli, unitCostMinor: line.unitCostMinor, lineTotalMinor: line.lineTotal })) }), timestamp],
       );
       const purchase = await tx.get<LocalPurchase>("SELECT * FROM purchases WHERE id = ?", [purchaseId]);
       if (!purchase) throw new Error("Purchase was posted but could not be read back.");
