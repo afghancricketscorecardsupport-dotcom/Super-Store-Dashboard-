@@ -49,3 +49,14 @@ Before wiring these modules into the product UI, add automated tests for:
 - Windows and Android database files residing in their respective private app-data locations.
 
 No native SQLite adapter, runtime connection, UI wiring, or production database migration is included yet.
+
+## Workspace and category repository
+
+`workspace-repository.ts` adds local-only setup operations:
+- Create or update the device's business profile, including base currency, currency precision, and timezone.
+- Read the saved business profile without requiring a network request.
+- Create parent/child product categories after validating the parent and preventing active duplicate names at the same level.
+- List active categories, with an explicit option to include inactive rows.
+- Write audit events in the same transaction as profile/category changes.
+
+This repository follows the current single-workspace-per-install schema: it reads and updates the first local business profile. Supporting multiple separate business workspaces inside one installation requires a deliberate schema and tenant-boundary migration before it is enabled.
