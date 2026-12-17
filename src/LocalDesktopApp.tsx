@@ -28,6 +28,13 @@ export default function LocalDesktopApp() {
   const [productCategoryId, setProductCategoryId] = useState("");
   const [customers, setCustomers] = useState<LocalParty[]>([]);
   const [suppliers, setSuppliers] = useState<LocalParty[]>([]);
+  const [purchaseReference, setPurchaseReference] = useState("");
+  const [purchaseSupplierId, setPurchaseSupplierId] = useState("");
+  const [purchasePaid, setPurchasePaid] = useState("");
+  const [purchaseMethod, setPurchaseMethod] = useState("cash");
+  const [purchaseNote, setPurchaseNote] = useState("");
+  const [purchaseLines, setPurchaseLines] = useState([{ productId: "", quantity: "1", unitCost: "" }]);
+  const [purchases, setPurchases] = useState<Awaited<ReturnType<LocalStore["purchases"]["list"]>>>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
   const [partyName, setPartyName] = useState("");
   const [partyPhone, setPartyPhone] = useState("");
@@ -53,6 +60,10 @@ export default function LocalDesktopApp() {
     setProducts(await activeStore.products.list(term, 200, 0));
   }, []);
 
+  const loadPurchases = useCallback(async (activeStore: LocalStore) => {
+    setPurchases(await activeStore.purchases.list(100, 0));
+  }, []);
+
   const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
     const rows = await activeStore.parties.list(kind, term, 200, 0);
     if (kind === "customer") setCustomers(rows); else setSuppliers(rows);
@@ -66,13 +77,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier")]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore)]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties, loadCategories]);
+  }, [loadProducts, loadParties, loadCategories, loadPurchases]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -87,7 +98,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier")]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store)]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
@@ -148,6 +159,37 @@ export default function LocalDesktopApp() {
     finally { setBusy(false); }
   }
 
+  async function savePurchase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store || !profile) return;
+    const lines = purchaseLines.map(line => {
+      const quantity = Number(line.quantity);
+      const cost = Number(line.unitCost);
+      return { productId: line.productId, quantityMilli: Math.round(quantity * 1000), unitCostMinor: Math.round(cost * multiplier), quantityValid: Number.isFinite(quantity) && quantity > 0 && Number.isSafeInteger(quantity * 1000) && Math.abs(quantity * 1000 - Math.round(quantity * 1000)) < 1e-7, costValid: Number.isFinite(cost) && cost >= 0 && Number.isSafeInteger(cost * multiplier) };
+    });
+    if (lines.some(line => !line.productId || !line.quantityValid || !line.costValid)) {
+      setError("د پېرود هر توکی، مقدار او د واحد لګښت په سمه توګه ولیکئ."); return;
+    }
+    const paid = purchasePaid.trim() ? Number(purchasePaid) : 0;
+    if (!Number.isFinite(paid) || paid < 0 || !Number.isSafeInteger(paid * multiplier)) {
+      setError("ورکړل شوې پیسې سمې ولیکئ."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.purchases.createPosted({
+        referenceNo: purchaseReference, supplierId: purchaseSupplierId || null,
+        paidMinor: Math.round(paid * multiplier), paymentMethod: purchaseMethod,
+        note: purchaseNote || null,
+        lines: lines.map(({productId, quantityMilli, unitCostMinor}) => ({productId, quantityMilli, unitCostMinor})),
+      });
+      setPurchaseReference(""); setPurchaseSupplierId(""); setPurchasePaid(""); setPurchaseNote("");
+      setPurchaseLines([{ productId: "", quantity: "1", unitCost: "" }]);
+      await Promise.all([loadPurchases(store), loadProducts(store, search)]);
+      setNotice("پېرود ثبت شو؛ موجودي، تادیه او حسابداري په یوه محلي معامله کې تازه شول.");
+    } catch (err) { setError(err instanceof Error ? err.message : "پېرود ثبت نه شو."); }
+    finally { setBusy(false); }
+  }
+
   async function addParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!store) return;
@@ -200,6 +242,28 @@ export default function LocalDesktopApp() {
             <label>د پېرود لګښت ({profile.base_currency})<input type="number" min="0" step={1/multiplier} value={purchaseCost} onChange={e=>setPurchaseCost(e.target.value)} placeholder="0.00"/></label>
             <button className="local-primary" disabled={busy}>{busy ? "ثبتېږي…" : "توکی ثبت کړئ"}</button>
           </form>
+        </section>
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د توکو پېرود ثبتول</h2><p>پېرود په یوه معامله کې ثبتېږي او موجودي، تادیه او حسابداري ورسره تازه کېږي.</p></div></div>
+          <form className="local-purchase-form" onSubmit={savePurchase}>
+            <label>د پېرود شمېره<input required maxLength={80} value={purchaseReference} onChange={e=>setPurchaseReference(e.target.value)} placeholder="لکه PUR-0001"/></label>
+            <label>عرضه‌کوونکی<select value={purchaseSupplierId} onChange={e=>setPurchaseSupplierId(e.target.value)}><option value="">عمومي / بې عرضه‌کوونکي</option>{suppliers.map(supplier=><option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>
+            <div className="local-purchase-lines">
+              {purchaseLines.map((line,index)=><div className="local-purchase-line" key={index}>
+                <label>توکی<select required value={line.productId} onChange={e=>setPurchaseLines(rows=>rows.map((row,i)=>i===index?{...row,productId:e.target.value}:row))}><option value="">توکی وټاکئ</option>{products.map(product=><option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+                <label>مقدار<input required type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>setPurchaseLines(rows=>rows.map((row,i)=>i===index?{...row,quantity:e.target.value}:row))}/></label>
+                <label>د واحد پېرود لګښت ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={line.unitCost} onChange={e=>setPurchaseLines(rows=>rows.map((row,i)=>i===index?{...row,unitCost:e.target.value}:row))}/></label>
+                <button type="button" className="local-secondary" disabled={purchaseLines.length===1} onClick={()=>setPurchaseLines(rows=>rows.filter((_,i)=>i!==index))}>حذف</button>
+              </div>)}
+              <button type="button" className="local-secondary" onClick={()=>setPurchaseLines(rows=>[...rows,{productId:"",quantity:"1",unitCost:""}])}>+ بل توکی زیاتول</button>
+            </div>
+            <label>ورکړل شوې پیسې ({profile.base_currency})<input type="number" min="0" step={1/multiplier} value={purchasePaid} onChange={e=>setPurchasePaid(e.target.value)} placeholder="که پور وي، صفر پرېږدئ"/></label>
+            <label>د تادیې طریقه<select value={purchaseMethod} onChange={e=>setPurchaseMethod(e.target.value)}><option value="cash">نغدې</option><option value="bank_transfer">بانکي لېږد</option><option value="card">کارت</option><option value="other">نور</option></select></label>
+            <label>یادښت<input maxLength={500} value={purchaseNote} onChange={e=>setPurchaseNote(e.target.value)} placeholder="اختیاري"/></label>
+            <button className="local-primary" disabled={busy || !products.length}>{busy ? "ثبتېږي…" : "پېرود نهایي ثبتول"}</button>
+          </form>
+          <div className="local-section-head"><div><h3>وروستي پېرودونه</h3><p>{purchases.length} ریکارډونه</p></div></div>
+          {purchases.length ? <div className="local-table-wrap"><table><thead><tr><th>شمېره</th><th>نېټه</th><th>ټول مبلغ</th><th>ورکړل شوي</th><th>پاتې پور</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td>{p.reference_no}</td><td>{new Date(p.occurred_at).toLocaleDateString("ps-AF")}</td><td>{formatMoney(p.total_minor,profile)}</td><td>{formatMoney(p.paid_minor,profile)}</td><td>{formatMoney(p.total_minor-p.paid_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه پېرود نه دی ثبت شوی.</div>}
         </section>
         <section className="local-card">
           <div className="local-section-head"><div><h2>د موجودۍ تنظیم</h2><p>د موجودۍ زیاتوالی یا کموالی د دلیل سره ثبت کړئ؛ موجودي له صفر څخه ښکته نه شي تلای.</p></div></div>
