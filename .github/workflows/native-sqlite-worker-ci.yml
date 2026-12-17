@@ -1,0 +1,27 @@
+name: Native SQLite Worker CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+    paths:
+      - 'native/sqlite-worker/**'
+      - '.github/workflows/native-sqlite-worker-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native/sqlite-worker/**'
+      - '.github/workflows/native-sqlite-worker-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run native SQLite worker tests
+        working-directory: native/sqlite-worker
+        run: cargo test --locked
