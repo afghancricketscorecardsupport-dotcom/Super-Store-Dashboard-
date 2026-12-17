@@ -1,60 +1,53 @@
-# Super Store Dashboard — Initial Project Audit
+# Super Store Dashboard — Project Audit & Architecture
 
-**Audit date:** 2026-12-17  
+**Updated:** 2026-12-17  
 **Repository:** afghancricketscorecardsupport-dotcom/Super-Store-Dashboard-  
-**Default branch:** main  
-**Visibility:** Public
+**Default branch:** main
 
-## 1. Verified repository state
-- The repository metadata reports a size of 0 KB.
-- The default branch is `main`.
-- The only file inspected successfully is `README.md`, whose current content is `# Super-Store-Dashboard-`.
-- No frontend framework, application source, build scripts, tests, or deployment configuration have been verified in this repository.
+## Verified state
+The repository initially contained only a README. A React + TypeScript + Vite dashboard starter and this audit have since been committed. Build and browser tests have not yet been run.
 
-## 2. Audit conclusion
-This repository is currently an empty project shell rather than an implemented dashboard. A production-readiness claim would be premature.
+## Confirmed product decision: single-owner system
+The system is controlled by **one owner/operator only**. Do not build multi-user administration, staff accounts, role-based access control (RBAC), permission matrices, invitations, or team management.
 
-## 3. Target dashboard architecture
-Recommended initial direction:
-- React + TypeScript + Vite for the responsive web dashboard.
-- A component library/design system with accessible forms, tables, dialogs, navigation, and keyboard support.
-- Internationalization for Pashto, Dari, English, Arabic, Urdu, Persian, Turkish, French, German, and Spanish; RTL/LTR layout must be tested.
-- Typed API client generated from or checked against the backend OpenAPI contract.
-- Role-aware navigation and permissions; never rely on frontend checks as the only security boundary.
-- PWA capabilities for installability and a carefully scoped offline workflow.
-- Automated unit/component tests and end-to-end tests for critical cashier and inventory journeys.
+The dashboard should provide one secure owner sign-in and one owner workspace. Authentication protects the owner's data; it is not a multi-role system. Keep the account-recovery and session-security design simple but secure.
 
-## 4. Planned dashboard modules
-1. Authentication and workspace/store selection
+## Dashboard direction
+- React + TypeScript + Vite.
+- Responsive web dashboard with accessible forms, tables, dialogs and navigation.
+- Ten languages: Pashto, Dari, English, Arabic, Urdu, Persian, Turkish, French, German, Spanish; complete RTL/LTR support.
+- Typed API client based on the backend OpenAPI contract.
+- Installable PWA and offline-capable workflows where safe.
+- No staff/role/permission screens.
+
+## Main modules
+1. Owner sign-in, account security and store settings
 2. Overview and business KPIs
-3. Products, categories, barcode and price management
+3. Products, categories, barcodes and prices
 4. POS checkout, receipts, discounts and returns
 5. Inventory, stock movements and adjustments
 6. Purchases, suppliers and receiving
 7. Customers, credit balances and payments
-8. Cash drawer, expenses and shift closing
+8. Cash register, expenses and closing
 9. Accounting summaries and reports
-10. Staff, roles, audit history and settings
-11. Backup/sync status and localization controls
+10. Backup, sync, language and application settings
 
-## 5. Cross-repository contract
-The dashboard must consume a versioned backend API. Define shared DTOs, pagination, validation errors, currency/decimal representation, date/time conventions, idempotency keys, and permission identifiers before implementing workflows.
+## Cross-repository contract
+Use a versioned API. Define DTOs, validation errors, pagination, currency/decimal representation, date/time conventions, idempotency keys and the single-owner identity model. Every business record belongs to the one owner's store/workspace; avoid unnecessary multi-tenant/team abstractions.
 
-## 6. Quality gates
+## Quality gates
 - TypeScript strict mode and linting
-- Component and integration tests
-- End-to-end tests for sale, refund, stock receipt, and cash closing
-- Accessibility checks and responsive layout checks
+- Unit, integration and end-to-end tests for sales, refunds, stock receipt and cash closing
 - RTL/LTR and all ten locale smoke tests
 - No secrets in client bundles
 - Production build and API compatibility checks
+- Secure owner authentication and audit trail for important financial changes
 
-## 7. Immediate next steps
-1. Establish the backend API contract and authentication model.
-2. Scaffold the dashboard with a tested design system and localization.
-3. Implement the app shell, login, store context, and permission-aware navigation.
-4. Add modules incrementally against tested API endpoints.
-5. Configure preview and production deployment only after environment and security checks.
+## Next steps
+1. Implement single-owner authentication.
+2. Complete product, inventory, POS, purchasing and finance API integrations.
+3. Add localization and offline sync.
+4. Run tests and deploy only after security and production checks.
 
-## 8. Important limitations
-This audit is based on repository metadata and the README file fetched through the connected GitHub integration. The repository reports 0 KB; no hidden source files or runtime behavior have been assumed. No deployment was performed.
+## Limitations
+This document records the intended architecture and verified starter state. It does not claim that modules are implemented, tested or deployed.
