@@ -60,3 +60,7 @@ No native SQLite adapter, runtime connection, UI wiring, or production database 
 - Write audit events in the same transaction as profile/category changes.
 
 This repository follows the current single-workspace-per-install schema: it reads and updates the first local business profile. Supporting multiple separate business workspaces inside one installation requires a deliberate schema and tenant-boundary migration before it is enabled.
+
+## Customer and supplier repository
+
+`party-repository.ts` provides local customer/supplier creation and paginated name/phone search. It validates required names, page bounds, and safe-integer opening balances. Each create operation and its audit event are committed together. The repository uses only the fixed `customers` and `suppliers` table names selected by the `PartyKind` union; all user-provided values are SQL parameters.
