@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  Activity, BarChart3, Boxes, ClipboardList, CreditCard, LayoutDashboard,
+  Activity, BarChart3, Boxes, ClipboardList, LayoutDashboard,
   Package, Search, Settings, ShoppingCart, Truck, Users, Wallet, Bell,
   ChevronDown, ArrowUpRight, ArrowDownRight, MoreHorizontal
 } from "lucide-react";
