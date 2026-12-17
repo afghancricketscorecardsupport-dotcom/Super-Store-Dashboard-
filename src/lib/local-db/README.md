@@ -27,7 +27,7 @@ This runner is an integration layer, not a working database connection by itself
 ## First local repository: products and stock
 
 `product-repository.ts` provides a platform-neutral starting point for local product operations:
-- Create a product using parameterized SQL and integer minor-unit prices.
+- Create a product using parameterized SQL and integer minor-unit prices; product creation and its audit event commit together.
 - List active products with bounded pagination and name/SKU/barcode search.
 - Calculate stock from the append-only stock movement ledger.
 - Record a reasoned stock adjustment, audit event, and movement in one SQLite transaction.
