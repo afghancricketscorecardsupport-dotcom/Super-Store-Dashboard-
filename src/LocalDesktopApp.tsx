@@ -18,6 +18,11 @@ export default function LocalDesktopApp() {
   const [store, setStore] = useState<LocalStore | null>(null);
   const [profile, setProfile] = useState<LocalBusinessProfile | null>(null);
   const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [stockBalances, setStockBalances] = useState<Record<string, number>>({});
+  const [stockProductId, setStockProductId] = useState("");
+  const [stockDirection, setStockDirection] = useState<"in" | "out">("in");
+  const [stockQuantity, setStockQuantity] = useState("");
+  const [stockReason, setStockReason] = useState("");
   const [categories, setCategories] = useState<LocalCategory[]>([]);
   const [categoryName, setCategoryName] = useState("");
   const [productCategoryId, setProductCategoryId] = useState("");
@@ -124,6 +129,25 @@ export default function LocalDesktopApp() {
     finally { setBusy(false); }
   }
 
+  async function adjustStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store || !stockProductId) return;
+    const quantity = Number(stockQuantity);
+    const quantityMilli = Math.round(quantity * 1000);
+    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isSafeInteger(quantityMilli) || quantityMilli <= 0 || Math.abs(quantity * 1000 - quantityMilli) > 1e-7) {
+      setError("مقدار باید له صفر څخه زیات وي او تر درې اعشاریه ځایونو پورې وي."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const delta = stockDirection === "in" ? quantityMilli : -quantityMilli;
+      await store.products.adjustStock(stockProductId, delta, stockReason);
+      setStockQuantity(""); setStockReason("");
+      await loadProducts(store, search);
+      setNotice(stockDirection === "in" ? "موجودي زیاته او بدلون ثبت شو." : "موجودي کمه او بدلون ثبت شو.");
+    } catch (err) { setError(err instanceof Error ? err.message : "د موجودۍ بدلون ثبت نه شو."); }
+    finally { setBusy(false); }
+  }
+
   async function addParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!store) return;
@@ -177,9 +201,19 @@ export default function LocalDesktopApp() {
             <button className="local-primary" disabled={busy}>{busy ? "ثبتېږي…" : "توکی ثبت کړئ"}</button>
           </form>
         </section>
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د موجودۍ تنظیم</h2><p>د موجودۍ زیاتوالی یا کموالی د دلیل سره ثبت کړئ؛ موجودي له صفر څخه ښکته نه شي تلای.</p></div></div>
+          <form className="local-stock-form" onSubmit={adjustStock}>
+            <label>توکی<select required value={stockProductId} onChange={e=>setStockProductId(e.target.value)}><option value="">توکی وټاکئ</option>{products.map(product=><option key={product.id} value={product.id}>{product.name} · {(stockBalances[product.id] ?? 0) / 1000}</option>)}</select></label>
+            <label>د بدلون ډول<select value={stockDirection} onChange={e=>setStockDirection(e.target.value as "in" | "out")}><option value="in">موجودي زیاتول</option><option value="out">موجودي کمول</option></select></label>
+            <label>مقدار<input required type="number" min="0.001" step="0.001" value={stockQuantity} onChange={e=>setStockQuantity(e.target.value)} placeholder="لکه 5 یا 1.250"/></label>
+            <label>د بدلون دلیل<input required maxLength={240} value={stockReason} onChange={e=>setStockReason(e.target.value)} placeholder="لکه: لومړنۍ موجودي یا د شمېرنې اصلاح"/></label>
+            <button className="local-primary" disabled={busy || !products.length}>{busy ? "ثبتېږي…" : "موجودي ثبتول"}</button>
+          </form>
+        </section>
         <section className="local-card local-products">
           <div className="local-section-head"><div><h2>د توکو لېست</h2><p>{products.length} ثبت شوي توکي (تر ۲۰۰ پورې)</p></div><input className="local-search" value={search} onChange={async e=>{const term=e.target.value;setSearch(term);if(store)await loadProducts(store,term);}} placeholder="د توکي نوم یا کوډ ولټوئ…"/></div>
-          {products.length ? <div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>کوډ</th><th>واحد</th><th>د پلور بیه</th><th>د پېرود لګښت</th></tr></thead><tbody>{products.map(product=><tr key={product.id}><td>{product.name}</td><td>{product.sku || "—"}</td><td>{product.unit_name}</td><td>{formatMoney(product.sale_price_minor,profile)}</td><td>{formatMoney(product.purchase_cost_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه توکي نه دي ثبت شوي.</div>}
+          {products.length ? <div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>کوډ</th><th>واحد</th><th>د پلور بیه</th><th>د پېرود لګښت</th><th>موجودي</th></tr></thead><tbody>{products.map(product=><tr key={product.id}><td>{product.name}</td><td>{product.sku || "—"}</td><td>{product.unit_name}</td><td>{formatMoney(product.sale_price_minor,profile)}</td><td>{formatMoney(product.purchase_cost_minor,profile)}</td><td>{((stockBalances[product.id] ?? 0) / 1000).toLocaleString("en-US", {maximumFractionDigits:3})}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه توکي نه دي ثبت شوي.</div>}
         </section>
         <section className="local-card">
           <div className="local-section-head"><div><h2>مشتریان او عرضه‌کوونکي</h2><p>د اړیکو معلومات په همدې وسیله کې ساتل کېږي.</p></div>
