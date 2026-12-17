@@ -83,22 +83,19 @@ export async function migrateLocalDatabase(
     )
   `);
 
-  const recorded = await db.get<MigrationRow>(
-    "SELECT version, name, checksum FROM schema_migrations ORDER BY version DESC LIMIT 1",
+  const history = await db.all<MigrationRow>(
+    "SELECT version, name, checksum FROM schema_migrations ORDER BY version",
   );
-  if (recorded && recorded.version !== initialVersion) {
-    throw new MigrationError("Migration history does not match SQLite user_version; refusing to guess.");
+  if (history.length !== initialVersion) {
+    throw new MigrationError("Migration history length does not match SQLite user_version; refusing to guess.");
   }
 
   const applied: number[] = [];
   for (const migration of migrations) {
     if (migration.version <= initialVersion) {
-      const row = await db.get<MigrationRow>(
-        "SELECT version, name, checksum FROM schema_migrations WHERE version = ?",
-        [migration.version],
-      );
-      if (!row) {
-        throw new MigrationError(`Migration history is missing version ${migration.version}.`);
+      const row = history[migration.version - 1];
+      if (!row || row.version !== migration.version) {
+        throw new MigrationError(`Migration history is missing or out of order at version ${migration.version}.`);
       }
       const expected = await sha256(migration.sql);
       if (row.name !== migration.name || row.checksum !== expected) {
