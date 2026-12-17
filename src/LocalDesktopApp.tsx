@@ -34,6 +34,12 @@ export default function LocalDesktopApp() {
   const [purchaseMethod, setPurchaseMethod] = useState("cash");
   const [purchaseNote, setPurchaseNote] = useState("");
   const [purchaseLines, setPurchaseLines] = useState([{ productId: "", quantity: "1", unitCost: "" }]);
+  const [saleReceipt, setSaleReceipt] = useState("");
+  const [saleCustomerId, setSaleCustomerId] = useState("");
+  const [salePaid, setSalePaid] = useState("");
+  const [saleMethod, setSaleMethod] = useState("cash");
+  const [saleLines, setSaleLines] = useState([{ productId: "", quantity: "1" }]);
+  const [sales, setSales] = useState<Awaited<ReturnType<LocalStore["sales"]["list"]>>>([]);
   const [purchases, setPurchases] = useState<Awaited<ReturnType<LocalStore["purchases"]["list"]>>>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
   const [partyName, setPartyName] = useState("");
@@ -81,13 +87,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore)]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore)]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties, loadCategories, loadPurchases]);
+  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -102,7 +108,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store)]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store)]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
