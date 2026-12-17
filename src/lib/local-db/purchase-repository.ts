@@ -63,6 +63,7 @@ export class LocalPurchaseRepository {
     if (!Number.isSafeInteger(subtotal)) throw new Error("Purchase subtotal is outside the supported range.");
     if (discount > subtotal) throw new Error("Discount cannot exceed the purchase subtotal.");
     const total = subtotal - discount;
+    if (total <= 0) throw new Error("Purchase total must be greater than zero.");
     if (paid > total) throw new Error("Paid amount cannot exceed the purchase total.");
     if (paid > 0 && !input.paymentMethod?.trim()) throw new Error("Choose a payment method when recording a payment.");
 
