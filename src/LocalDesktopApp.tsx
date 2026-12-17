@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { getLocalStore, type LocalStore } from "./lib/local-db/local-store";
 import type { LocalBusinessProfile } from "./lib/local-db/workspace-repository";
 import type { LocalProduct } from "./lib/local-db/product-repository";
+import type { LocalParty, PartyKind } from "./lib/local-db/party-repository";
 
 function formatMoney(minor: number, profile: LocalBusinessProfile): string {
   return new Intl.NumberFormat("ps-AF", {
@@ -17,6 +18,13 @@ export default function LocalDesktopApp() {
   const [store, setStore] = useState<LocalStore | null>(null);
   const [profile, setProfile] = useState<LocalBusinessProfile | null>(null);
   const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [customers, setCustomers] = useState<LocalParty[]>([]);
+  const [suppliers, setSuppliers] = useState<LocalParty[]>([]);
+  const [partyKind, setPartyKind] = useState<PartyKind>("customer");
+  const [partyName, setPartyName] = useState("");
+  const [partyPhone, setPartyPhone] = useState("");
+  const [partyAddress, setPartyAddress] = useState("");
+  const [partySearch, setPartySearch] = useState("");
   const [search, setSearch] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [currency, setCurrency] = useState("AFN");
@@ -40,12 +48,20 @@ export default function LocalDesktopApp() {
       if (!active) return;
       setStore(localStore);
       setProfile(business ?? null);
-      if (business) await loadProducts(localStore);
+      if (business) {
+        await loadProducts(localStore);
+        await Promise.all([loadParties(localStore, "customer"), loadParties(localStore, "supplier")]);
+      }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts]);
+  }, [loadProducts, loadParties]);
+
+  const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
+    const rows = await activeStore.parties.list(kind, term, 200, 0);
+    if (kind === "customer") setCustomers(rows); else setSuppliers(rows);
+  }, []);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -60,7 +76,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await loadProducts(store);
+      await Promise.all([loadProducts(store), loadParties(store, "customer"), loadParties(store, "supplier")]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
@@ -87,6 +103,22 @@ export default function LocalDesktopApp() {
       setNotice("توکی په محلي ډیټابېس کې ثبت شو.");
     } catch (err) { setError(err instanceof Error ? err.message : "توکی ثبت نه شو."); }
     finally { setBusy(false); }
+  }
+
+  async function addParty(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.parties.create(partyKind, {
+        name: partyName, phone: partyPhone || null, address: partyAddress || null,
+      });
+      setPartyName(""); setPartyPhone(""); setPartyAddress("");
+      await loadParties(store, partyKind, partySearch);
+      setNotice(partyKind === "customer" ? "مشتری په محلي ډیټابېس کې ثبت شو." : "عرضه‌کوونکی په محلي ډیټابېس کې ثبت شو.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ریکارډ ثبت نه شو.");
+    } finally { setBusy(false); }
   }
 
   return <div className="local-shell" dir="rtl">
@@ -120,6 +152,25 @@ export default function LocalDesktopApp() {
         <section className="local-card local-products">
           <div className="local-section-head"><div><h2>د توکو لېست</h2><p>{products.length} ثبت شوي توکي (تر ۲۰۰ پورې)</p></div><input className="local-search" value={search} onChange={async e=>{const term=e.target.value;setSearch(term);if(store)await loadProducts(store,term);}} placeholder="د توکي نوم یا کوډ ولټوئ…"/></div>
           {products.length ? <div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>کوډ</th><th>واحد</th><th>د پلور بیه</th><th>د پېرود لګښت</th></tr></thead><tbody>{products.map(product=><tr key={product.id}><td>{product.name}</td><td>{product.sku || "—"}</td><td>{product.unit_name}</td><td>{formatMoney(product.sale_price_minor,profile)}</td><td>{formatMoney(product.purchase_cost_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه توکي نه دي ثبت شوي.</div>}
+        </section>
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>مشتریان او عرضه‌کوونکي</h2><p>د اړیکو معلومات په همدې وسیله کې ساتل کېږي.</p></div>
+            <div className="local-party-tabs">
+              <button type="button" className={partyKind === "customer" ? "active" : ""} onClick={() => {setPartyKind("customer");setPartySearch("");if(store)void loadParties(store,"customer");}}>مشتریان ({customers.length})</button>
+              <button type="button" className={partyKind === "supplier" ? "active" : ""} onClick={() => {setPartyKind("supplier");setPartySearch("");if(store)void loadParties(store,"supplier");}}>عرضه‌کوونکي ({suppliers.length})</button>
+            </div>
+          </div>
+          <form className="local-party-form" onSubmit={addParty}>
+            <label>نوم<input required maxLength={160} value={partyName} onChange={e=>setPartyName(e.target.value)} placeholder={partyKind === "customer" ? "د مشتری نوم" : "د عرضه‌کوونکي نوم"}/></label>
+            <label>د اړیکې شمېره<input maxLength={50} value={partyPhone} onChange={e=>setPartyPhone(e.target.value)} placeholder="اختیاري"/></label>
+            <label>پته<input maxLength={240} value={partyAddress} onChange={e=>setPartyAddress(e.target.value)} placeholder="اختیاري"/></label>
+            <button className="local-primary" disabled={busy}>{busy ? "ثبتېږي…" : "ثبتول"}</button>
+          </form>
+          <input className="local-search local-party-search" value={partySearch} onChange={e=>{const term=e.target.value;setPartySearch(term);if(store)void loadParties(store,partyKind,term);}} placeholder="نوم یا د اړیکې شمېره ولټوئ…"/>
+          <div className="local-table-wrap"><table><thead><tr><th>نوم</th><th>د اړیکې شمېره</th><th>پته</th><th>پیلنی حساب</th></tr></thead><tbody>
+            {(partyKind === "customer" ? customers : suppliers).map(p=><tr key={p.id}><td>{p.name}</td><td>{p.phone || "—"}</td><td>{p.address || "—"}</td><td>{formatMoney(p.opening_balance_minor,profile)}</td></tr>)}
+          </tbody></table></div>
+          {(partyKind === "customer" ? customers : suppliers).length === 0 && <div className="local-empty">تر اوسه ریکارډ نشته.</div>}
         </section>
       </>}
       {error && profile && <p className="local-error" role="alert">{error}</p>}
