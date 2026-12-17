@@ -59,32 +59,52 @@ export class LocalProductRepository {
 
     const id = newId();
     const timestamp = nowIso();
-    await this.db.run(
-      `INSERT INTO products (
-        id, sku, barcode, name, category_id, unit_name,
-        sale_price_minor, purchase_cost_minor, reorder_level_milli,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        input.sku?.trim() || null,
-        input.barcode?.trim() || null,
-        name,
-        input.categoryId ?? null,
-        input.unitName?.trim() || "piece",
-        input.salePriceMinor,
-        purchaseCostMinor,
-        reorderLevelMilli,
-        timestamp,
-        timestamp,
-      ],
-    );
-    const product = await this.db.get<LocalProduct>(
-      "SELECT * FROM products WHERE id = ?",
-      [id],
-    );
-    if (!product) throw new Error("Product was inserted but could not be read back.");
-    return product;
+    return this.db.transaction(async tx => {
+      await tx.run(
+        `INSERT INTO products (
+          id, sku, barcode, name, category_id, unit_name,
+          sale_price_minor, purchase_cost_minor, reorder_level_milli,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.sku?.trim() || null,
+          input.barcode?.trim() || null,
+          name,
+          input.categoryId ?? null,
+          input.unitName?.trim() || "piece",
+          input.salePriceMinor,
+          purchaseCostMinor,
+          reorderLevelMilli,
+          timestamp,
+          timestamp,
+        ],
+      );
+      await tx.run(
+        `INSERT INTO audit_events
+          (id, entity_type, entity_id, action, payload_json, occurred_at, actor)
+         VALUES (?, 'product', ?, 'created', ?, ?, 'owner')`,
+        [
+          newId(),
+          id,
+          JSON.stringify({
+            name,
+            sku: input.sku?.trim() || null,
+            barcode: input.barcode?.trim() || null,
+            categoryId: input.categoryId ?? null,
+            salePriceMinor: input.salePriceMinor,
+            purchaseCostMinor,
+          }),
+          timestamp,
+        ],
+      );
+      const product = await tx.get<LocalProduct>(
+        "SELECT * FROM products WHERE id = ?",
+        [id],
+      );
+      if (!product) throw new Error("Product was inserted but could not be read back.");
+      return product;
+    });
   }
 
   list(search = "", limit = 100, offset = 0): Promise<LocalProduct[]> {
