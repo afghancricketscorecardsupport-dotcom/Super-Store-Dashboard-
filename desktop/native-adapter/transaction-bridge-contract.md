@@ -2,7 +2,17 @@
 
 ## Status
 
-Implementation contract only. This document does not claim that a Tauri shell, Rust command handler, SQLite driver, or executable has been added. Do not wire the TypeScript repositories to a placeholder adapter.
+The Tauri 2 shell and first Rust IPC command layer are now present on the
+`feature/offline-first-desktop-mobile` branch. The native worker owns the
+SQLite connection; Tauri commands expose begin/commit/rollback and parameterized
+run/get/all plus bundled batch execution. The TypeScript adapter argument names
+match the command signatures.
+
+This is an integration milestone, not a release-ready database. The migration
+runner is not yet invoked at startup, repositories are not yet wired into the
+application, blob parameters are deliberately rejected, and Windows compilation
+is being checked by GitHub Actions. Do not claim offline business workflows or
+a Windows installer are complete.
 
 ## Why the bridge is required
 
@@ -62,3 +72,19 @@ The app must acquire the database worker before constructing repositories. Run t
 ## Release gate
 
 Do not publish a Windows installer until Rust compilation, frontend type-check/build, adapter integration tests, migration tests, offline restart tests, backup/restore tests, and a clean-machine installation test all pass. Android requires its own private-storage adapter and equivalent tests; Windows success does not certify Android.
+
+
+## Current IPC implementation notes
+
+- Transaction objects are held in a Rust mutex map by unpredictable worker token.
+  A command must present the matching token for transaction-scoped operations.
+- Commit and rollback remove the token before finalizing, so it cannot be reused.
+- SQLite values currently support null, booleans, finite numbers, and strings.
+  Arrays/objects and blobs are rejected rather than silently coerced.
+- `sqlite_exec` accepts SQL batches for trusted bundled schema/migration code
+  only. It must never receive user-entered SQL. The privileged window must not
+  load remote content.
+- The frontend can still issue SQL through the native command boundary; before
+  release, narrow this further to trusted bundled application code and add
+  native integration tests for token expiry, stale tokens, concurrent calls,
+  parameter injection, and worker timeout cleanup.
