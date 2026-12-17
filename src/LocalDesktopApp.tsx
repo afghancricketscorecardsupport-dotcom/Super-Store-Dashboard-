@@ -74,6 +74,10 @@ export default function LocalDesktopApp() {
     setPurchases(await activeStore.purchases.list(100, 0));
   }, []);
 
+  const loadSales = useCallback(async (activeStore: LocalStore) => {
+    setSales(await activeStore.sales.list(100, 0));
+  }, []);
+
   const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
     const rows = await activeStore.parties.list(kind, term, 200, 0);
     if (kind === "customer") setCustomers(rows); else setSuppliers(rows);
