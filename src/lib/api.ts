@@ -51,6 +51,18 @@ export type ProfitabilityReport = {
   series: ProfitabilityPoint[];
 };
 
+export type InventoryValuationItem = {
+  id: string; sku: string | null; barcode: string | null; name: string; unit: string;
+  category_id: string | null; is_active: boolean; stock_quantity: string; unit_cost: string;
+  inventory_value: string; negative_stock: boolean;
+};
+export type InventoryValuation = {
+  as_of: string | null;
+  costing_method: "historical_weighted_purchase_average";
+  items: InventoryValuationItem[];
+  totals: { product_count: number; total_units: string; total_value: string; negative_stock_products: number };
+};
+
 export const api = {
   login: (email: string, password: string) =>
     request<{ owner: Owner }>("/api/v1/auth/login", {
@@ -58,6 +70,11 @@ export const api = {
     }),
   currentOwner: () => request<{ owner: Owner }>("/api/v1/auth/me"),
   logout: () => request<{ success: boolean }>("/api/v1/auth/logout", { method: "POST" }),
+  inventoryValuation: (filters: { asOf?: string }) => {
+    const params = new URLSearchParams();
+    if (filters.asOf) params.set("as_of", filters.asOf);
+    return request<InventoryValuation>(`/api/v1/reports/inventory-valuation?${params.toString()}`);
+  },
   profitability: (filters: { from?: string; to?: string; groupBy?: "day" | "month" }) => {
     const params = new URLSearchParams();
     if (filters.from) params.set("from", filters.from);
