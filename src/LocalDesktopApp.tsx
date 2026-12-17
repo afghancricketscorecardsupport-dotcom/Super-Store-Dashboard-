@@ -57,7 +57,11 @@ export default function LocalDesktopApp() {
   }, []);
 
   const loadProducts = useCallback(async (activeStore: LocalStore, term = "") => {
-    setProducts(await activeStore.products.list(term, 200, 0));
+    const rows = await activeStore.products.list(term, 200, 0);
+    setProducts(rows);
+    const balances = await Promise.all(rows.map(product => activeStore.products.stockBalance(product.id)));
+    setStockBalances(Object.fromEntries(balances.map(balance => [balance.productId, balance.quantityMilli])));
+    setStockProductId(current => current || rows[0]?.id || "");
   }, []);
 
   const loadPurchases = useCallback(async (activeStore: LocalStore) => {
