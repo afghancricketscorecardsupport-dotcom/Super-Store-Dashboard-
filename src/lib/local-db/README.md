@@ -23,3 +23,29 @@ The migration registry imports the versioned SQL files from `desktop/database/mi
 ## Current limitation
 
 This runner is an integration layer, not a working database connection by itself. No SQLite driver or Tauri/Android native adapter is installed by this change. The app must not call it until a tested native adapter is added. Migration 0001 and 0002 are still schema foundations; transaction repositories and business workflows are separate implementation work.
+
+## First local repository: products and stock
+
+`product-repository.ts` provides a platform-neutral starting point for local product operations:
+- Create a product using parameterized SQL and integer minor-unit prices.
+- List active products with bounded pagination and name/SKU/barcode search.
+- Calculate stock from the append-only stock movement ledger.
+- Record a reasoned stock adjustment, audit event, and movement in one SQLite transaction.
+- Reject unsafe integer values and adjustments that would make stock negative.
+
+The repository expects an injected native SQLite adapter implementing `SqliteDatabase`. It is not yet wired into the React screen and cannot run until the Windows or Android adapter is implemented.
+
+## Required adapter and repository tests
+
+Before wiring these modules into the product UI, add automated tests for:
+- Fresh database migration from version 0 to 2 and no-op startup on version 2.
+- Rollback when any migration statement fails.
+- Rejection of missing or modified migration history and a database newer than the app.
+- Foreign-key enforcement on every connection.
+- Product creation, duplicate SKU/barcode handling, pagination, and search.
+- Stock adjustment transaction rollback if the audit insert fails.
+- Negative stock prevention under concurrent attempts.
+- Correct stock totals after multiple movements and app restarts.
+- Windows and Android database files residing in their respective private app-data locations.
+
+No native SQLite adapter, runtime connection, UI wiring, or production database migration is included yet.
