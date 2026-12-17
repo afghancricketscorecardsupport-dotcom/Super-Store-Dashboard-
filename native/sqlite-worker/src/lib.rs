@@ -161,8 +161,8 @@ mod tests {
         let mut tx = db.begin().unwrap();
         tx.run("INSERT INTO t VALUES (?1)", vec![SqlValue::Text("discarded".into())]).unwrap();
         tx.rollback().unwrap();
-        let count: i64 = db.tx.send; // replaced below by direct SQL assertion in next query API layer
-        let _ = count;
+        let count = db.scalar_i64("SELECT COUNT(*) FROM t", vec![]).unwrap();
+        assert_eq!(count, 1);
     }
     #[test]
     fn unrelated_commands_are_rejected_during_transaction() {
