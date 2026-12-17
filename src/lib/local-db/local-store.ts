@@ -3,6 +3,7 @@ import { TauriSqliteDatabase } from "./tauri-sqlite-database";
 import { LocalProductRepository } from "./product-repository";
 import { LocalPartyRepository } from "./party-repository";
 import { LocalWorkspaceRepository } from "./workspace-repository";
+import { LocalPurchaseRepository } from "./purchase-repository";
 import type { SqliteDatabase } from "./migration-runner";
 
 export type LocalStore = {
@@ -10,6 +11,7 @@ export type LocalStore = {
   products: LocalProductRepository;
   parties: LocalPartyRepository;
   workspace: LocalWorkspaceRepository;
+  purchases: LocalPurchaseRepository;
 };
 
 let storePromise: Promise<LocalStore> | undefined;
@@ -33,6 +35,7 @@ export function getLocalStore(): Promise<LocalStore> {
       products: new LocalProductRepository(database),
       parties: new LocalPartyRepository(database),
       workspace: new LocalWorkspaceRepository(database),
+      purchases: new LocalPurchaseRepository(database),
     }).catch(error => {
       storePromise = undefined;
       throw error;
