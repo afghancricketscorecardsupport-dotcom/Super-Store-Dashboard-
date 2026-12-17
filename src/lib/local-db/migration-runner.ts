@@ -124,9 +124,10 @@ export async function migrateLocalDatabase(
           `Migration ${migration.version} did not set PRAGMA user_version correctly.`,
         );
       }
-      await tx.exec(
+      await tx.run(
         `INSERT INTO schema_migrations (version, name, checksum, applied_at)
-         VALUES (${migration.version}, '${migration.name}', '${checksum}', datetime('now'))`,
+         VALUES (?, ?, ?, datetime('now'))`,
+        [migration.version, migration.name, checksum],
       );
     });
     applied.push(migration.version);
