@@ -64,3 +64,14 @@ This repository follows the current single-workspace-per-install schema: it read
 ## Customer and supplier repository
 
 `party-repository.ts` provides local customer/supplier creation and paginated name/phone search. It validates required names, page bounds, and safe-integer opening balances. Each create operation and its audit event are committed together. The repository uses only the fixed `customers` and `suppliers` table names selected by the `PartyKind` union; all user-provided values are SQL parameters.
+
+## Windows Tauri adapter client
+
+`tauri-sqlite-database.ts` now implements the frontend half of the `SqliteDatabase` contract using an injected Tauri `invoke` function. It keeps the repositories independent of Tauri imports and scopes each callback transaction to a native-issued token. It commits only after the callback resolves, attempts rollback on failure, and closes the transaction session so it cannot be reused.
+
+The expected native command surface is:
+- `sqlite_begin_transaction` → returns an unpredictable transaction token.
+- `sqlite_exec`, `sqlite_run`, `sqlite_get`, `sqlite_all` → accept SQL and bound parameters; transaction calls also carry the token.
+- `sqlite_commit_transaction`, `sqlite_rollback_transaction` → accept the active token and invalidate it.
+
+This is a frontend adapter client, not a working database connection. The matching Rust command handlers and worker are not present yet. Do not instantiate this adapter in the app until the native implementation rejects stale/foreign tokens, serializes all access, rolls back abandoned transactions, enables foreign keys, and passes the transaction-bridge test suite.
