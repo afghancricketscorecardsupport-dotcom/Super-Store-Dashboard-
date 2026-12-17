@@ -22,16 +22,11 @@ struct StorageStatus {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TransactionToken {
-    token: String,
-}
+struct TransactionToken { token: String }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct IpcRunResult {
-    changes: usize,
-    last_insert_rowid: i64,
-}
+struct IpcRunResult { changes: usize, last_insert_rowid: i64 }
 
 impl From<RunResult> for IpcRunResult {
     fn from(value: RunResult) -> Self {
@@ -48,10 +43,7 @@ struct SqlRequest {
     transaction_token: Option<String>,
 }
 
-fn db_error(error: impl std::fmt::Display) -> String {
-    // Worker errors intentionally omit bound parameter values and local paths.
-    error.to_string()
-}
+fn db_error(error: impl std::fmt::Display) -> String { error.to_string() }
 
 fn sqlite_params(values: Vec<JsonValue>) -> Result<Vec<SqlValue>, String> {
     values.into_iter().map(|value| match value {
@@ -66,23 +58,18 @@ fn sqlite_params(values: Vec<JsonValue>) -> Result<Vec<SqlValue>, String> {
         }
         JsonValue::String(value) => Ok(SqlValue::Text(value)),
         JsonValue::Array(_) | JsonValue::Object(_) =>
-            Err("SQLite parameters must be null, boolean, number, or string; encode blobs in a dedicated API.".into()),
+            Err("SQLite parameters must be null, boolean, number, or string; blob parameters require a dedicated API.".into()),
     }).collect()
 }
 
 fn with_transaction<T>(
     state: &DesktopState,
-    token: Option<&str>,
+    token: &str,
     operation: impl FnOnce(&Transaction) -> Result<T, super_store_sqlite_worker::WorkerError>,
 ) -> Result<T, String> {
-    match token {
-        Some(token) => {
-            let transactions = state.transactions.lock().map_err(|_| "Transaction registry unavailable.")?;
-            let transaction = transactions.get(token).ok_or("Invalid or expired SQLite transaction token.")?;
-            operation(transaction).map_err(db_error)
-        }
-        None => Err("This SQLite operation requires a transaction token.".into()),
-    }
+    let transactions = state.transactions.lock().map_err(|_| "Transaction registry unavailable.")?;
+    let transaction = transactions.get(token).ok_or("Invalid or expired SQLite transaction token.")?;
+    operation(transaction).map_err(db_error)
 }
 
 #[tauri::command]
@@ -124,10 +111,9 @@ fn sqlite_rollback_transaction(transaction_token: String, state: State<'_, Deskt
 
 #[tauri::command]
 fn sqlite_exec(sql: String, transaction_token: Option<String>, state: State<'_, DesktopState>) -> Result<(), String> {
-    // Batch SQL is reserved for bundled migrations and schema setup. Never pass
-    // user-entered SQL to this command.
+    // Batch SQL is intended only for trusted, bundled migrations and schema setup.
     match transaction_token {
-        Some(token) => with_transaction(&state, Some(&token), |tx| tx.exec(sql)),
+        Some(token) => with_transaction(&state, &token, |tx| tx.exec(sql)),
         None => state.worker.exec(sql).map_err(db_error),
     }
 }
@@ -136,7 +122,7 @@ fn sqlite_exec(sql: String, transaction_token: Option<String>, state: State<'_, 
 fn sqlite_run(request: SqlRequest, state: State<'_, DesktopState>) -> Result<IpcRunResult, String> {
     let params = sqlite_params(request.params)?;
     let result = match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, Some(token), |tx| tx.run(request.sql, params))?,
+        Some(token) => with_transaction(&state, token, |tx| tx.run(request.sql, params))?,
         None => state.worker.run(request.sql, params).map_err(db_error)?,
     };
     Ok(result.into())
@@ -146,7 +132,7 @@ fn sqlite_run(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Ipc
 fn sqlite_get(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Option<JsonValue>, String> {
     let params = sqlite_params(request.params)?;
     match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, Some(token), |tx| tx.get(request.sql, params)),
+        Some(token) => with_transaction(&state, token, |tx| tx.get(request.sql, params)),
         None => state.worker.get(request.sql, params).map_err(db_error),
     }
 }
@@ -155,7 +141,7 @@ fn sqlite_get(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Opt
 fn sqlite_all(request: SqlRequest, state: State<'_, DesktopState>) -> Result<Vec<JsonValue>, String> {
     let params = sqlite_params(request.params)?;
     match request.transaction_token.as_deref() {
-        Some(token) => with_transaction(&state, Some(token), |tx| tx.all(request.sql, params)),
+        Some(token) => with_transaction(&state, token, |tx| tx.all(request.sql, params)),
         None => state.worker.all(request.sql, params).map_err(db_error),
     }
 }
