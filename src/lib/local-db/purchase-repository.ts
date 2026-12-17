@@ -111,8 +111,8 @@ export class LocalPurchaseRepository {
       );
 
       for (const line of normalized) {
-        const product = await tx.get<{ id: string; name: string }>(
-          "SELECT id, name FROM products WHERE id = ? AND is_active = 1",
+        const product = await tx.get<{ id: string; name: string; purchase_cost_minor: number }>(
+          "SELECT id, name, purchase_cost_minor FROM products WHERE id = ? AND is_active = 1",
           [line.productId],
         );
         if (!product) throw new Error("A selected product was not found or is inactive.");
@@ -130,6 +130,18 @@ export class LocalPurchaseRepository {
            VALUES (?, ?, 'purchase', ?, ?, ?, ?, ?, ?)`,
           [movementId, product.id, purchaseId, line.quantityMilli, line.unitCostMinor, `Purchase ${referenceNo}`, occurredAt, timestamp],
         );
+        const previousStock = await tx.get<{ quantity_milli: number }>(
+          "SELECT COALESCE(SUM(quantity_delta_milli),0) AS quantity_milli FROM stock_movements WHERE product_id = ? AND id <> ?",
+          [product.id, movementId],
+        );
+        const previousQuantity = previousStock?.quantity_milli ?? 0;
+        const nextQuantity = previousQuantity + line.quantityMilli;
+        if (nextQuantity <= 0 || !Number.isSafeInteger(nextQuantity)) throw new Error("Purchase would produce an invalid stock balance.");
+        const weightedCost = Math.round(
+          (previousQuantity * product.purchase_cost_minor + line.quantityMilli * line.unitCostMinor) / nextQuantity,
+        );
+        if (!Number.isSafeInteger(weightedCost) || weightedCost < 0) throw new Error("Weighted purchase cost is outside the supported range.");
+        await tx.run("UPDATE products SET purchase_cost_minor = ?, updated_at = ? WHERE id = ?", [weightedCost, timestamp, product.id]);
       }
 
       if (paid > 0) {
