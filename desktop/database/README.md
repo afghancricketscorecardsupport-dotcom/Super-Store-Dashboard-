@@ -43,3 +43,21 @@ The server derives the authenticated business/device scope from verified credent
 ## Current status and limitations
 
 This is a schema foundation only. It does not yet mean that the React UI is connected to SQLite, that Tauri or React Native shells exist, or that backup/restore has been implemented or tested. Before production, add migration execution, repository/data-access layers, accounting journal tables, returns/refunds, cash sessions, encrypted backup/restore implementation and automated integrity/recovery tests. Do not ship this schema as a production database until those are complete.
+
+## Migration 0002: accounting, returns, and cash sessions
+
+The additive migration `0002_accounting_returns_cash.sql` introduces local tables for:
+- Sales returns and return line snapshots linked to the original sale lines.
+- Cash sessions and their immutable movement/receipt entries.
+- A chart of accounts, journal entries, and debit/credit journal lines.
+- Database triggers that prevent updates/deletes to posted journal entries and prevent changing their posted lines.
+
+Important application-level invariants remain the responsibility of the transaction/repository layer:
+- A journal can be posted only when total debits equal total credits and at least two valid lines exist.
+- A posted sale/return/purchase and its stock, payment, cash, journal, audit, and outbox effects must commit atomically.
+- Return quantities and cumulative refunds must not exceed the unreturned quantities and refundable amount of the original posted sale.
+- Cash expected closing balance must be calculated from the opening float and cash-direction entries inside the same transaction.
+- A return that restocks goods must create a stock movement; a non-restock return must not.
+- A reversal is a new linked journal entry; never edit or delete the original posted journal.
+
+This migration is a schema addition only. It does not yet implement the migration runner, repository layer, or transaction workflows, and it has not been applied to any production database.
