@@ -200,6 +200,27 @@ export default function LocalDesktopApp() {
     finally { setBusy(false); }
   }
 
+  async function saveSale(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store || !profile) return;
+    const lines = saleLines.map(line => {
+      const quantity = Number(line.quantity);
+      const quantityMilli = Math.round(quantity * 1000);
+      return { productId: line.productId, quantityMilli, valid: Number.isFinite(quantity) && quantity > 0 && Number.isSafeInteger(quantityMilli) && Math.abs(quantity * 1000 - quantityMilli) < 1e-7 };
+    });
+    if (lines.some(line => !line.productId || !line.valid)) { setError("د پلور هر توکی او مقدار په سمه توګه وټاکئ."); return; }
+    const paid = salePaid.trim() ? Number(salePaid) : 0;
+    if (!Number.isFinite(paid) || paid < 0 || !Number.isSafeInteger(paid * multiplier)) { setError("ترلاسه شوې پیسې سمې ولیکئ."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.sales.createPosted({ receiptNo: saleReceipt, customerId: saleCustomerId || null, paidMinor: Math.round(paid * multiplier), paymentMethod: saleMethod, lines: lines.map(({productId,quantityMilli})=>({productId,quantityMilli})) });
+      setSaleReceipt(""); setSaleCustomerId(""); setSalePaid(""); setSaleLines([{productId:"",quantity:"1"}]);
+      await Promise.all([loadSales(store),loadProducts(store,search)]);
+      setNotice("پلور ثبت شو؛ موجودي، ترلاسه شوې پیسې او حسابداري په یوه محلي معامله کې تازه شول.");
+    } catch (err) { setError(err instanceof Error ? err.message : "پلور ثبت نه شو."); }
+    finally { setBusy(false); }
+  }
+
   async function addParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!store) return;
@@ -274,6 +295,27 @@ export default function LocalDesktopApp() {
           </form>
           <div className="local-section-head"><div><h3>وروستي پېرودونه</h3><p>{purchases.length} ریکارډونه</p></div></div>
           {purchases.length ? <div className="local-table-wrap"><table><thead><tr><th>شمېره</th><th>نېټه</th><th>ټول مبلغ</th><th>ورکړل شوي</th><th>پاتې پور</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td>{p.reference_no}</td><td>{new Date(p.occurred_at).toLocaleDateString("ps-AF")}</td><td>{formatMoney(p.total_minor,profile)}</td><td>{formatMoney(p.paid_minor,profile)}</td><td>{formatMoney(p.total_minor-p.paid_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه پېرود نه دی ثبت شوی.</div>}
+        </section>
+
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د خرڅلاو / POS برخه</h2><p>پلور، د موجودۍ کموالی، ترلاسه شوې پیسې او حسابداري په یوه محلي معامله کې ثبتېږي.</p></div></div>
+          <form className="local-purchase-form" onSubmit={saveSale}>
+            <label>د رسید شمېره<input required maxLength={80} value={saleReceipt} onChange={e=>setSaleReceipt(e.target.value)} placeholder="لکه SALE-0001"/></label>
+            <label>مشتری<select value={saleCustomerId} onChange={e=>setSaleCustomerId(e.target.value)}><option value="">عمومي مشتری</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
+            <div className="local-purchase-lines">
+              {saleLines.map((line,index)=><div className="local-purchase-line" key={index}>
+                <label>توکی<select required value={line.productId} onChange={e=>setSaleLines(rows=>rows.map((row,i)=>i===index?{...row,productId:e.target.value}:row))}><option value="">توکی وټاکئ</option>{products.map(product=><option key={product.id} value={product.id}>{product.name} · {formatMoney(product.sale_price_minor,profile)}</option>)}</select></label>
+                <label>مقدار<input required type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>setSaleLines(rows=>rows.map((row,i)=>i===index?{...row,quantity:e.target.value}:row))}/></label>
+                <button type="button" className="local-secondary" disabled={saleLines.length===1} onClick={()=>setSaleLines(rows=>rows.filter((_,i)=>i!==index))}>حذف</button>
+              </div>)}
+              <button type="button" className="local-secondary" onClick={()=>setSaleLines(rows=>[...rows,{productId:"",quantity:"1"}])}>+ بل توکی زیاتول</button>
+            </div>
+            <label>ترلاسه شوې پیسې ({profile.base_currency})<input type="number" min="0" step={1/multiplier} value={salePaid} onChange={e=>setSalePaid(e.target.value)} placeholder="د پور لپاره صفر پرېږدئ"/></label>
+            <label>د تادیې طریقه<select value={saleMethod} onChange={e=>setSaleMethod(e.target.value)}><option value="cash">نغدې</option><option value="bank_transfer">بانکي لېږد</option><option value="card">کارت</option><option value="other">نور</option></select></label>
+            <button className="local-primary" disabled={busy || !products.length}>{busy ? "ثبتېږي…" : "پلور نهایي ثبتول"}</button>
+          </form>
+          <div className="local-section-head"><div><h3>وروستي پلورونه</h3><p>{sales.length} ریکارډونه</p></div></div>
+          {sales.length ? <div className="local-table-wrap"><table><thead><tr><th>رسید</th><th>نېټه</th><th>ټول مبلغ</th><th>ترلاسه شوي</th><th>پاتې پور</th></tr></thead><tbody>{sales.map(s=><tr key={s.id}><td>{s.receipt_no}</td><td>{new Date(s.occurred_at).toLocaleDateString("ps-AF")}</td><td>{formatMoney(s.total_minor,profile)}</td><td>{formatMoney(s.paid_minor,profile)}</td><td>{formatMoney(s.total_minor-s.paid_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه پلور نه دی ثبت شوی.</div>}
         </section>
         <section className="local-card">
           <div className="local-section-head"><div><h2>د موجودۍ تنظیم</h2><p>د موجودۍ زیاتوالی یا کموالی د دلیل سره ثبت کړئ؛ موجودي له صفر څخه ښکته نه شي تلای.</p></div></div>
