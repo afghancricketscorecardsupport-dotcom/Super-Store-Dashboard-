@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { getLocalStore, type LocalStore } from "./lib/local-db/local-store";
-import type { LocalBusinessProfile } from "./lib/local-db/workspace-repository";
+import type { LocalBusinessProfile, LocalCategory } from "./lib/local-db/workspace-repository";
 import type { LocalProduct } from "./lib/local-db/product-repository";
 import type { LocalParty, PartyKind } from "./lib/local-db/party-repository";
 
@@ -18,6 +18,8 @@ export default function LocalDesktopApp() {
   const [store, setStore] = useState<LocalStore | null>(null);
   const [profile, setProfile] = useState<LocalBusinessProfile | null>(null);
   const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [categories, setCategories] = useState<LocalCategory[]>([]);
+  const [categoryName, setCategoryName] = useState("");
   const [customers, setCustomers] = useState<LocalParty[]>([]);
   const [suppliers, setSuppliers] = useState<LocalParty[]>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
@@ -37,6 +39,10 @@ export default function LocalDesktopApp() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const loadCategories = useCallback(async (activeStore: LocalStore) => {
+    setCategories(await activeStore.workspace.listCategories());
+  }, []);
+
   const loadProducts = useCallback(async (activeStore: LocalStore, term = "") => {
     setProducts(await activeStore.products.list(term, 200, 0));
   }, []);
@@ -54,14 +60,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await loadProducts(localStore);
-        await Promise.all([loadParties(localStore, "customer"), loadParties(localStore, "supplier")]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier")]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties]);
+  }, [loadProducts, loadParties, loadCategories]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -76,8 +81,21 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadParties(store, "customer"), loadParties(store, "supplier")]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier")]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
+    finally { setBusy(false); }
+  }
+
+  async function addCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.workspace.createCategory(categoryName);
+      setCategoryName("");
+      await loadCategories(store);
+      setNotice("د توکي کټګوري په محلي ډیټابېس کې ثبت شوه.");
+    } catch (err) { setError(err instanceof Error ? err.message : "کټګوري ثبت نه شوه."); }
     finally { setBusy(false); }
   }
 
@@ -138,7 +156,15 @@ export default function LocalDesktopApp() {
         </form>
       </section> : <>
         <section className="local-welcome"><div><span className="local-eyebrow">د مالک کاري ځای</span><h1>{profile.business_name}</h1><p>ستاسې معلومات په دې وسیله کې محلي ساتل کېږي.</p></div><span className="local-currency">{profile.base_currency}</span></section>
-        <section className="local-card">
+                <section className="local-card">
+          <div className="local-section-head"><div><h2>د توکو کټګورۍ</h2><p>د توکو د منظم وېش لپاره کټګورۍ جوړې کړئ.</p></div><span className="local-currency">{categories.length} کټګورۍ</span></div>
+          <form className="local-category-form" onSubmit={addCategory}>
+            <label>د کټګورۍ نوم<input required maxLength={100} value={categoryName} onChange={e=>setCategoryName(e.target.value)} placeholder="لکه: خوراکي توکي"/></label>
+            <button className="local-primary" disabled={busy || !categoryName.trim()}>{busy ? "ثبتېږي…" : "کټګوري ثبت کړئ"}</button>
+          </form>
+          {categories.length ? <div className="local-category-list">{categories.map(category=><span key={category.id}>{category.name}</span>)}</div> : <div className="local-empty">تر اوسه کټګوري نه ده جوړه شوې.</div>}
+        </section>
+<section className="local-card">
           <div className="local-section-head"><div><h2>نوی توکی ثبتول</h2><p>د محصول بنسټیز معلومات او بیې</p></div></div>
           <form className="local-product-form" onSubmit={addProduct}>
             <label>د توکي نوم<input required maxLength={180} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="د توکي نوم"/></label>
