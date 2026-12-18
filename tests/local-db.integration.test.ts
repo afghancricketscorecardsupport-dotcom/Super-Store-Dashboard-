@@ -120,8 +120,8 @@ test("posted sale, purchase and expense keep stock, cash and journals consistent
   assert.equal(journal?.debits, journal?.credits);
   assert.ok((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM journal_entries WHERE status='posted'"))?.n === 4);
 
-  const closed = await f.cash.close(4800);
-  assert.equal(closed.expected_closing_minor, 4800);
+  const closed = await f.cash.close(5300);
+  assert.equal(closed.expected_closing_minor, 5300);
   assert.equal(closed.difference_minor, 0);
   assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 10000);
   f.raw.close();
