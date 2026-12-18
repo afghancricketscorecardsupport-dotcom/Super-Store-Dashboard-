@@ -8,6 +8,7 @@ import { LocalPurchaseRepository } from "../src/lib/local-db/purchase-repository
 import { LocalSalesRepository } from "../src/lib/local-db/sales-repository";
 import { LocalCashRepository } from "../src/lib/local-db/cash-repository";
 import { LocalExpenseRepository } from "../src/lib/local-db/expense-repository";
+import { LocalSalesReturnRepository } from "../src/lib/local-db/sales-return-repository";
 
 class SqlJsAdapter {
   constructor(private readonly raw: Database) {}
@@ -60,9 +61,10 @@ async function fixture() {
   const sales = new LocalSalesRepository(db);
   const cash = new LocalCashRepository(db);
   const expenses = new LocalExpenseRepository(db);
+  const salesReturns = new LocalSalesReturnRepository(db);
   const product = await products.create({ name: "Test item", salePriceMinor: 1000, purchaseCostMinor: 500 });
   const supplier = await parties.create("supplier", { name: "Test supplier" });
-  return { db, raw, products, parties, purchases, sales, cash, expenses, product, supplier };
+  return { db, raw, products, parties, purchases, sales, cash, expenses, salesReturns, product, supplier };
 }
 
 test("SQLite migrations create the expected schema and enforce foreign keys", async () => {
@@ -138,5 +140,32 @@ test("duplicate cart lines cannot oversell available inventory", async () => {
     ] }), /Insufficient stock/);
   assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales"))?.n, 0);
   assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 1000);
+  f.raw.close();
+});
+
+\ntest("sales returns cap quantities, restock inventory and post balanced refund journals", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-RETURN-SEED",
+    lines: [{ productId: f.product.id, quantityMilli: 2000, unitCostMinor: 500 }] });
+  await f.cash.open("C-RETURN", 5000);
+  const sale = await f.sales.createPosted({ receiptNo: "S-RETURN", paidMinor: 2000, paymentMethod: "cash",
+    lines: [{ productId: f.product.id, quantityMilli: 2000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+  const first = await f.salesReturns.createPosted({ returnNo: "R-001", saleId: sale.id, refundMinor: 1000,
+    refundMethod: "cash", lines: [{ saleItemId: item.id, quantityMilli: 1000, restock: true }] });
+  assert.equal(first.subtotal_minor, 1000);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 1000);
+  await assert.rejects(f.salesReturns.createPosted({ returnNo: "R-OVER", saleId: sale.id, refundMinor: 1000,
+    refundMethod: "cash", lines: [{ saleItemId: item.id, quantityMilli: 1500 }] }), /unreturned quantity/);
+  const second = await f.salesReturns.createPosted({ returnNo: "R-002", saleId: sale.id, refundMinor: 1000,
+    refundMethod: "cash", lines: [{ saleItemId: item.id, quantityMilli: 1000, restock: false }] });
+  assert.equal(second.subtotal_minor, 1000);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 1000);
+  const totals = await f.db.get<{ debits: number; credits: number }>(
+    "SELECT SUM(debit_minor) AS debits, SUM(credit_minor) AS credits FROM journal_lines");
+  assert.equal(totals?.debits, totals?.credits);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales_returns WHERE status='posted'"))?.n, 2);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments WHERE source_id IN (?,?)", [first.id, second.id]))?.n, 2);
   f.raw.close();
 });
