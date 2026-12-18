@@ -170,3 +170,66 @@ test("sales returns cap quantities, restock inventory and post balanced refund j
   assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments WHERE source_id IN (?,?)", [first.id, second.id]))?.n, 2);
   f.raw.close();
 });
+
+
+test("sales returns enforce collected cash limits and roll back without an open cash session", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-RETURN-GUARD",
+    lines: [{ productId: f.product.id, quantityMilli: 3000, unitCostMinor: 500 }] });
+  const sale = await f.sales.createPosted({ receiptNo: "S-RETURN-GUARD", paidMinor: 1000, paymentMethod: "bank_transfer",
+    lines: [{ productId: f.product.id, quantityMilli: 2000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+
+  await assert.rejects(f.salesReturns.createPosted({ returnNo: "R-TOO-MUCH", saleId: sale.id, refundMinor: 1001,
+    refundMethod: "bank_transfer", lines: [{ saleItemId: item.id, quantityMilli: 1000 }] }),
+    /paid and outstanding balances/);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales_returns"))?.n, 0);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments WHERE source_type='other'"))?.n, 0);
+
+  await assert.rejects(f.salesReturns.createPosted({ returnNo: "R-CASH-NO-SESSION", saleId: sale.id, refundMinor: 500,
+    refundMethod: "cash", lines: [{ saleItemId: item.id, quantityMilli: 1000 }] }),
+    /Open a cash register session/);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales_returns"))?.n, 0);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments WHERE source_type='other'"))?.n, 0);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 1000);
+  f.raw.close();
+});
+
+test("unpaid sale returns reduce receivables without issuing a cash refund", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-UNPAID-RETURN",
+    lines: [{ productId: f.product.id, quantityMilli: 2000, unitCostMinor: 500 }] });
+  const sale = await f.sales.createPosted({ receiptNo: "S-UNPAID-RETURN", paidMinor: 0,
+    lines: [{ productId: f.product.id, quantityMilli: 2000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+  const returned = await f.salesReturns.createPosted({ returnNo: "R-UNPAID", saleId: sale.id, refundMinor: 0,
+    lines: [{ saleItemId: item.id, quantityMilli: 1000, restock: false }] });
+  assert.equal(returned.refund_minor, 0);
+  const entry = await f.db.get<{ debit: number; credit: number }>(
+    "SELECT SUM(CASE WHEN a.code='4100' THEN jl.debit_minor ELSE 0 END) AS debit, SUM(CASE WHEN a.code='1100' THEN jl.credit_minor ELSE 0 END) AS credit FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_entry_id JOIN accounts a ON a.id=jl.account_id WHERE je.source_id=?",
+    [returned.id]);
+  assert.equal(entry?.debit, 1000);
+  assert.equal(entry?.credit, 1000);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 0);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments WHERE source_id=?", [returned.id]))?.n, 0);
+  f.raw.close();
+});
+
+test("cash refund is reflected in the cash session closing balance", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-CASH-RETURN",
+    lines: [{ productId: f.product.id, quantityMilli: 2000, unitCostMinor: 500 }] });
+  await f.cash.open("CASH-RETURN-SESSION", 5000);
+  const sale = await f.sales.createPosted({ receiptNo: "S-CASH-RETURN", paidMinor: 2000, paymentMethod: "cash",
+    lines: [{ productId: f.product.id, quantityMilli: 2000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+  await f.salesReturns.createPosted({ returnNo: "R-CASH-LEDGER", saleId: sale.id, refundMinor: 500,
+    refundMethod: "cash", lines: [{ saleItemId: item.id, quantityMilli: 500 }] });
+  const closed = await f.cash.close(6500);
+  assert.equal(closed.expected_closing_minor, 6500);
+  assert.equal(closed.difference_minor, 0);
+  f.raw.close();
+});
