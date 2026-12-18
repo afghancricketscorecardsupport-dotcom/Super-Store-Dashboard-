@@ -86,6 +86,7 @@ export default function LocalDesktopApp() {
   const [profitLoss, setProfitLoss] = useState<Awaited<ReturnType<LocalStore["reports"]["profitAndLoss"]>> | null>(null);
   const [inventoryReport, setInventoryReport] = useState<Awaited<ReturnType<LocalStore["reports"]["inventoryValuation"]>>>([]);
   const [balanceReport, setBalanceReport] = useState<Awaited<ReturnType<LocalStore["reports"]["balances"]>> | null>(null);
+  const [partyBalances, setPartyBalances] = useState<Awaited<ReturnType<LocalStore["reports"]["partyBalances"]>> | null>(null);
 
   const loadCategories = useCallback(async (activeStore: LocalStore) => {
     setCategories(await activeStore.workspace.listCategories());
@@ -146,12 +147,13 @@ export default function LocalDesktopApp() {
     if (!store) return;
     setBusy(true); setError("");
     try {
-      const [pl, inventory, balances] = await Promise.all([
+      const [pl, inventory, balances, parties] = await Promise.all([
         store.reports.profitAndLoss(reportFrom, reportTo),
         store.reports.inventoryValuation(),
         store.reports.balances(),
+        store.reports.partyBalances(),
       ]);
-      setProfitLoss(pl); setInventoryReport(inventory); setBalanceReport(balances);
+      setProfitLoss(pl); setInventoryReport(inventory); setBalanceReport(balances); setPartyBalances(parties);
       setNotice("راپورونه د محلي ډیټابېس له ثبتونو تازه شول.");
     } catch (err) { setError(err instanceof Error ? err.message : "راپورونه ونه لوستل شول."); }
     finally { setBusy(false); }
@@ -526,6 +528,12 @@ export default function LocalDesktopApp() {
             <div className="local-welcome"><div><strong>د پلور عاید</strong><p>{formatMoney(profitLoss.salesMinor,profile)}</p></div><div><strong>بېرته اخیستل</strong><p>{formatMoney(profitLoss.salesReturnsMinor,profile)}</p></div><div><strong>خالص پلور</strong><p>{formatMoney(profitLoss.netSalesMinor,profile)}</p></div></div>
             <div className="local-welcome"><div><strong>د توکو لګښت</strong><p>{formatMoney(profitLoss.costOfGoodsSoldMinor,profile)}</p></div><div><strong>ناخالصه ګټه</strong><p>{formatMoney(profitLoss.grossProfitMinor,profile)}</p></div><div><strong>عملیاتي لګښتونه</strong><p>{formatMoney(profitLoss.operatingExpensesMinor,profile)}</p></div><div><strong>خالصه ګټه / تاوان</strong><p>{formatMoney(profitLoss.netProfitMinor,profile)}</p></div></div>
             <div className="local-welcome"><div><strong>د مشتریانو پاتې پور</strong><p>{formatMoney(balanceReport.customerReceivablesMinor,profile)}</p></div><div><strong>د عرضه‌کوونکو پاتې پور</strong><p>{formatMoney(balanceReport.supplierPayablesMinor,profile)}</p></div></div>
+            {partyBalances&&<>
+              <h3>د مشتریانو جلا حسابونه</h3>
+              {partyBalances.customers.length?<div className="local-table-wrap"><table><thead><tr><th>مشتری</th><th>تلیفون</th><th>پخوانی بیلانس</th><th>د معاملاتو بیلانس</th><th>ټول پاتې پور</th></tr></thead><tbody>{partyBalances.customers.map(p=><tr key={p.partyId}><td>{p.name}</td><td>{p.phone||"—"}</td><td>{formatMoney(p.openingBalanceMinor,profile)}</td><td>{formatMoney(p.transactionBalanceMinor,profile)}</td><td>{formatMoney(p.balanceMinor,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">مشتریان نشته.</div>}
+              <h3>د عرضه‌کوونکو جلا حسابونه</h3>
+              {partyBalances.suppliers.length?<div className="local-table-wrap"><table><thead><tr><th>عرضه‌کوونکی</th><th>تلیفون</th><th>پخوانی بیلانس</th><th>د معاملاتو بیلانس</th><th>ټول پاتې پور</th></tr></thead><tbody>{partyBalances.suppliers.map(p=><tr key={p.partyId}><td>{p.name}</td><td>{p.phone||"—"}</td><td>{formatMoney(p.openingBalanceMinor,profile)}</td><td>{formatMoney(p.transactionBalanceMinor,profile)}</td><td>{formatMoney(p.balanceMinor,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">عرضه‌کوونکي نشته.</div>}
+            </>}
             <h3>د موجودۍ ارزښت</h3>
             {inventoryReport.length?<div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>موجودي</th><th>منځنی لګښت</th><th>ارزښت</th></tr></thead><tbody>{inventoryReport.map(item=><tr key={item.productId}><td>{item.productName}</td><td>{(item.quantityMilli/1000).toLocaleString("en-US",{maximumFractionDigits:3})} {item.unitName}</td><td>{formatMoney(item.averageCostMinor,profile)}</td><td>{formatMoney(item.valueMinor,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">موجودي نه شته.</div>}
           </>}
