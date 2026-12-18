@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:local-db": "tsx --test tests/local-db.integration.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.0",
@@ -28,6 +29,7 @@
     "vite": "^6.0.7",
     "@types/sql.js": "^1.4.9",
     "sql.js": "^1.13.0",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "tsx": "^4.19.2"
   }
 }
