@@ -133,6 +133,10 @@ export class LocalSalesReturnRepository {
     });
   }
 
+  async saleItems(saleId:string):Promise<Array<{id:string;product_id:string;product_name_snapshot:string;quantity_milli:number;unit_price_minor:number;line_total_minor:number;returned_quantity_milli:number}>> {
+    return this.db.all("SELECT si.id,si.product_id,si.product_name_snapshot,si.quantity_milli,si.unit_price_minor,si.line_total_minor,COALESCE((SELECT SUM(sri.quantity_milli) FROM sales_return_items sri JOIN sales_returns sr ON sr.id=sri.return_id WHERE sri.sale_item_id=si.id AND sr.status='posted'),0) AS returned_quantity_milli FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE si.sale_id=? AND s.status='posted' ORDER BY si.rowid",[saleId]);
+  }
+
   list(limit=100,offset=0):Promise<LocalSalesReturn[]>{
     if(!Number.isSafeInteger(limit)||limit<1||limit>500||!Number.isSafeInteger(offset)||offset<0)throw new Error("Invalid return page.");
     return this.db.all<LocalSalesReturn>("SELECT * FROM sales_returns WHERE status='posted' ORDER BY occurred_at DESC,created_at DESC LIMIT ? OFFSET ?",[limit,offset]);
