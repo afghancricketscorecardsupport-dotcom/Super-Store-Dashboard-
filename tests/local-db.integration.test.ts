@@ -283,3 +283,29 @@ test("financial report rejects invalid date ranges and reports outstanding balan
   assert.equal(balances.supplierPayablesMinor, 300);
   f.raw.close();
 });
+
+
+test("individual party balances include opening amounts, unpaid sales, returns and supplier purchases", async () => {
+  const f = await fixture();
+  const customer = await f.parties.create("customer", { name: "Report Customer", openingBalanceMinor: 100 });
+  const supplier = await f.parties.create("supplier", { name: "Report Supplier", openingBalanceMinor: 50 });
+  await f.purchases.createPosted({ referenceNo: "P-PARTY", supplierId: supplier.id, paidMinor: 200,
+    paymentMethod: "bank_transfer", lines: [{ productId: f.product.id, quantityMilli: 2000, unitCostMinor: 500 }] });
+  const sale = await f.sales.createPosted({ receiptNo: "S-PARTY", customerId: customer.id,
+    paidMinor: 300, paymentMethod: "bank_transfer",
+    lines: [{ productId: f.product.id, quantityMilli: 1000, unitPriceMinor: 1000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+  await f.salesReturns.createPosted({ returnNo: "R-PARTY", saleId: sale.id, refundMinor: 0,
+    lines: [{ saleItemId: item.id, quantityMilli: 200, restock: true }] });
+  const report = await f.reports.partyBalances();
+  const customerBalance = report.customers.find(p => p.partyId === customer.id);
+  const supplierBalance = report.suppliers.find(p => p.partyId === supplier.id);
+  assert.equal(customerBalance?.openingBalanceMinor, 100);
+  assert.equal(customerBalance?.transactionBalanceMinor, 1000 - 300 - 200);
+  assert.equal(customerBalance?.balanceMinor, 600);
+  assert.equal(supplierBalance?.openingBalanceMinor, 50);
+  assert.equal(supplierBalance?.transactionBalanceMinor, 1000 - 200);
+  assert.equal(supplierBalance?.balanceMinor, 850);
+  f.raw.close();
+});
