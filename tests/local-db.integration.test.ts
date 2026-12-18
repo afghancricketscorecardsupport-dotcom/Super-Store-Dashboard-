@@ -143,7 +143,8 @@ test("duplicate cart lines cannot oversell available inventory", async () => {
   f.raw.close();
 });
 
-\ntest("sales returns cap quantities, restock inventory and post balanced refund journals", async () => {
+
+test("sales returns cap quantities, restock inventory and post balanced refund journals", async () => {
   const f = await fixture();
   await f.purchases.createPosted({ referenceNo: "P-RETURN-SEED",
     lines: [{ productId: f.product.id, quantityMilli: 2000, unitCostMinor: 500 }] });
