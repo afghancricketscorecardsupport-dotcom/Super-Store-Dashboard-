@@ -40,6 +40,15 @@ export default function LocalDesktopApp() {
   const [saleMethod, setSaleMethod] = useState("cash");
   const [saleLines, setSaleLines] = useState([{ productId: "", quantity: "1" }]);
   const [sales, setSales] = useState<Awaited<ReturnType<LocalStore["sales"]["list"]>>>([]);
+  const [cashSession, setCashSession] = useState<Awaited<ReturnType<LocalStore["cash"]["current"]>>>(null);
+  const [cashSessions, setCashSessions] = useState<Awaited<ReturnType<LocalStore["cash"]["list"]>>>([]);
+  const [cashEntries, setCashEntries] = useState<Awaited<ReturnType<LocalStore["cash"]["entries"]>>>([]);
+  const [cashSessionNo, setCashSessionNo] = useState("");
+  const [cashOpening, setCashOpening] = useState("0");
+  const [cashActual, setCashActual] = useState("");
+  const [cashDirection, setCashDirection] = useState<"in"|"out">("in");
+  const [cashAmount, setCashAmount] = useState("");
+  const [cashReason, setCashReason] = useState("");
   const [purchases, setPurchases] = useState<Awaited<ReturnType<LocalStore["purchases"]["list"]>>>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
   const [partyName, setPartyName] = useState("");
@@ -77,6 +86,12 @@ export default function LocalDesktopApp() {
   const loadSales = useCallback(async (activeStore: LocalStore) => {
     setSales(await activeStore.sales.list(100, 0));
   }, []);
+  const loadCash = useCallback(async (activeStore: LocalStore) => {
+    const current = await activeStore.cash.current();
+    setCashSession(current);
+    setCashSessions(await activeStore.cash.list(30));
+    setCashEntries(current ? await activeStore.cash.entries(current.id) : []);
+  }, []);
 
   const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
     const rows = await activeStore.parties.list(kind, term, 200, 0);
@@ -91,13 +106,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore)]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore), loadCash(localStore)]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales]);
+  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadCash]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -112,7 +127,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store)]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store), loadCash(store)]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
@@ -225,6 +240,34 @@ export default function LocalDesktopApp() {
     finally { setBusy(false); }
   }
 
+
+  async function openCashSession(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if(!store||!profile)return;
+    const amount=Number(cashOpening);
+    if(!Number.isFinite(amount)||amount<0||!Number.isSafeInteger(amount*multiplier)){setError("د صندوق د پیل اندازه سمه ولیکئ.");return;}
+    setBusy(true);setError("");setNotice("");
+    try{await store.cash.open(cashSessionNo,Math.round(amount*multiplier));setCashSessionNo("");setCashOpening("0");await loadCash(store);setNotice("د نغدو صندوق ناسته پرانیستل شوه.");}
+    catch(err){setError(err instanceof Error?err.message:"صندوق پرانیستل نه شو.");}
+    finally{setBusy(false);}
+  }
+  async function recordCashMovement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(!store)return;
+    const amount=Number(cashAmount);
+    if(!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(amount*multiplier)||!cashReason.trim()){setError("مبلغ او دلیل په سمه توګه ولیکئ.");return;}
+    setBusy(true);setError("");setNotice("");
+    try{await store.cash.recordMovement(cashDirection,Math.round(amount*multiplier),cashReason);setCashAmount("");setCashReason("");await loadCash(store);setNotice("د صندوق نغدي حرکت ثبت شو.");}
+    catch(err){setError(err instanceof Error?err.message:"حرکت ثبت نه شو.");}
+    finally{setBusy(false);}
+  }
+  async function closeCashSession(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(!store||!profile)return;
+    const amount=Number(cashActual);
+    if(!Number.isFinite(amount)||amount<0||!Number.isSafeInteger(amount*multiplier)){setError("د صندوق د تړلو حقیقي مبلغ سم ولیکئ.");return;}
+    setBusy(true);setError("");setNotice("");
+    try{const closed=await store.cash.close(Math.round(amount*multiplier));setCashActual("");await loadCash(store);setNotice("صندوق وتړل شو. د تمه شوې او حقیقي نغدې توپیر: "+formatMoney(closed.difference_minor??0,profile));}
+    catch(err){setError(err instanceof Error?err.message:"صندوق وتړل نه شو.");}
+    finally{setBusy(false);}
+  }
   async function addParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!store) return;
@@ -320,6 +363,30 @@ export default function LocalDesktopApp() {
           </form>
           <div className="local-section-head"><div><h3>وروستي پلورونه</h3><p>{sales.length} ریکارډونه</p></div></div>
           {sales.length ? <div className="local-table-wrap"><table><thead><tr><th>رسید</th><th>نېټه</th><th>ټول مبلغ</th><th>ترلاسه شوي</th><th>پاتې پور</th></tr></thead><tbody>{sales.map(s=><tr key={s.id}><td>{s.receipt_no}</td><td>{new Date(s.occurred_at).toLocaleDateString("ps-AF")}</td><td>{formatMoney(s.total_minor,profile)}</td><td>{formatMoney(s.paid_minor,profile)}</td><td>{formatMoney(s.total_minor-s.paid_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه پلور نه دی ثبت شوی.</div>}
+        </section>
+
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د نغدو صندوق مدیریت</h2><p>د کاري ناستې پرانیستل، نغدي داخل/خارج، او د ورځې په پای کې تړل.</p></div><span className="local-currency">{cashSession?"صندوق پرانیستی":"صندوق تړلی"}</span></div>
+          {!cashSession ? <form className="local-purchase-form" onSubmit={openCashSession}>
+            <label>د ناستې شمېره<input required maxLength={80} value={cashSessionNo} onChange={e=>setCashSessionNo(e.target.value)} placeholder="لکه CASH-001"/></label>
+            <label>د پیل نغدې ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={cashOpening} onChange={e=>setCashOpening(e.target.value)}/></label>
+            <button className="local-primary" disabled={busy}>صندوق پرانیستل</button>
+          </form> : <>
+            <div className="local-welcome"><div><strong>{cashSession.session_no}</strong><p>پیل: {formatMoney(cashSession.opening_float_minor,profile)}</p></div><span className="local-currency">{cashEntries.length} حرکتونه</span></div>
+            <form className="local-purchase-form" onSubmit={recordCashMovement}>
+              <label>د حرکت ډول<select value={cashDirection} onChange={e=>setCashDirection(e.target.value as "in"|"out")}><option value="in">نغدې داخل</option><option value="out">نغدې خارج</option></select></label>
+              <label>مبلغ ({profile.base_currency})<input required type="number" min={1/multiplier} step={1/multiplier} value={cashAmount} onChange={e=>setCashAmount(e.target.value)}/></label>
+              <label>دلیل<input required maxLength={240} value={cashReason} onChange={e=>setCashReason(e.target.value)} placeholder="لکه: د صندوق اضافي نغدې"/></label>
+              <button className="local-primary" disabled={busy}>حرکت ثبتول</button>
+            </form>
+            <form className="local-purchase-form" onSubmit={closeCashSession}>
+              <label>د صندوق د تړلو حقیقي نغدې ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={cashActual} onChange={e=>setCashActual(e.target.value)} placeholder="د پیسو شمېرنه"/></label>
+              <button className="local-secondary" disabled={busy}>صندوق وتړئ او توپیر محاسبه کړئ</button>
+            </form>
+            {cashEntries.length>0&&<div className="local-table-wrap"><table><thead><tr><th>ډول</th><th>حرکت</th><th>مبلغ</th><th>نېټه</th></tr></thead><tbody>{cashEntries.map(entry=><tr key={entry.id}><td>{entry.entry_type}</td><td>{entry.direction==="in"?"داخل":"خارج"}</td><td>{formatMoney(entry.amount_minor,profile)}</td><td>{new Date(entry.occurred_at).toLocaleString("ps-AF")}</td></tr>)}</tbody></table></div>}
+          </>}
+          <div className="local-section-head"><div><h3>پخوانۍ ناستې</h3></div></div>
+          {cashSessions.length>0?<div className="local-table-wrap"><table><thead><tr><th>شمېره</th><th>حالت</th><th>تمه شوې نغدې</th><th>حقیقي نغدې</th><th>توپیر</th></tr></thead><tbody>{cashSessions.map(session=><tr key={session.id}><td>{session.session_no}</td><td>{session.status==="open"?"پرانیستی":"تړلی"}</td><td>{formatMoney(session.expected_closing_minor??0,profile)}</td><td>{formatMoney(session.actual_closing_minor??0,profile)}</td><td>{formatMoney(session.difference_minor??0,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">تر اوسه د صندوق ناسته نشته.</div>}
         </section>
         <section className="local-card">
           <div className="local-section-head"><div><h2>د موجودۍ تنظیم</h2><p>د موجودۍ زیاتوالی یا کموالی د دلیل سره ثبت کړئ؛ موجودي له صفر څخه ښکته نه شي تلای.</p></div></div>
