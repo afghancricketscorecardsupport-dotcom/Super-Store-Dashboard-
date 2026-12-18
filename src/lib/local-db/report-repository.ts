@@ -17,6 +17,18 @@ export type InventoryValuationRow = {
   averageCostMinor: number;
   valueMinor: number;
 };
+export type PartyBalanceRow = {
+  partyId: string;
+  name: string;
+  phone: string | null;
+  openingBalanceMinor: number;
+  transactionBalanceMinor: number;
+  balanceMinor: number;
+};
+export type PartyBalances = {
+  customers: PartyBalanceRow[];
+  suppliers: PartyBalanceRow[];
+};
 export type BalanceSummary = {
   customerReceivablesMinor: number;
   supplierPayablesMinor: number;
@@ -85,6 +97,48 @@ export class LocalReportRepository {
       averageCostMinor: row.purchase_cost_minor,
       valueMinor: Math.round(row.quantity_milli * row.purchase_cost_minor / 1000),
     }));
+  }
+
+
+  async partyBalances(): Promise<PartyBalances> {
+    const customers = await this.db.all<{
+      id: string; name: string; phone: string | null; opening_balance_minor: number;
+      transaction_balance: number;
+    }>(
+      `SELECT c.id,c.name,c.phone,c.opening_balance_minor,
+        COALESCE((SELECT SUM(s.total_minor-s.paid_minor) FROM sales s
+          WHERE s.customer_id=c.id AND s.status='posted'),0)
+        - COALESCE((SELECT SUM(sr.subtotal_minor-sr.refund_minor)
+          FROM sales_returns sr JOIN sales s ON s.id=sr.sale_id
+          WHERE s.customer_id=c.id AND sr.status='posted'),0)
+        AS transaction_balance
+       FROM customers c
+       ORDER BY c.name COLLATE NOCASE`,
+    );
+    const suppliers = await this.db.all<{
+      id: string; name: string; phone: string | null; opening_balance_minor: number;
+      transaction_balance: number;
+    }>(
+      `SELECT s.id,s.name,s.phone,s.opening_balance_minor,
+        COALESCE((SELECT SUM(p.total_minor-p.paid_minor) FROM purchases p
+          WHERE p.supplier_id=s.id AND p.status='posted'),0) AS transaction_balance
+       FROM suppliers s
+       ORDER BY s.name COLLATE NOCASE`,
+    );
+    return {
+      customers: customers.map(row => ({
+        partyId: row.id, name: row.name, phone: row.phone,
+        openingBalanceMinor: row.opening_balance_minor,
+        transactionBalanceMinor: row.transaction_balance,
+        balanceMinor: row.opening_balance_minor + row.transaction_balance,
+      })),
+      suppliers: suppliers.map(row => ({
+        partyId: row.id, name: row.name, phone: row.phone,
+        openingBalanceMinor: row.opening_balance_minor,
+        transactionBalanceMinor: row.transaction_balance,
+        balanceMinor: row.opening_balance_minor + row.transaction_balance,
+      })),
+    };
   }
 
   async balances(): Promise<BalanceSummary> {
