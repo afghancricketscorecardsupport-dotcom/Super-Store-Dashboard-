@@ -95,7 +95,8 @@ export class LocalSalesRepository {
           [paymentId,input.customerId ?? null,saleId,paid,input.paymentMethod!.trim(),occurredAt,timestamp]);
         if (input.paymentMethod!.trim().toLowerCase() === "cash") {
           const session = await tx.get<{id:string}>("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1");
-          if (session) await tx.run(`INSERT INTO cash_session_entries
+          if (!session) throw new Error("Open a cash register session before recording a cash sale payment.");
+          await tx.run(`INSERT INTO cash_session_entries
             (id,session_id,payment_id,entry_type,direction,amount_minor,reference_type,reference_id,occurred_at,created_at)
             VALUES (?,?,?,'sale_receipt','in',?,'sale',?,?,?)`,
             [newId(),session.id,paymentId,paid,saleId,occurredAt,timestamp]);
