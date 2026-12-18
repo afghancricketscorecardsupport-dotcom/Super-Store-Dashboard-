@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import initSqlJs, { type Database } from "sql.js";
+import { LocalProductRepository } from "../src/lib/local-db/product-repository";
+import { LocalPartyRepository } from "../src/lib/local-db/party-repository";
+import { LocalPurchaseRepository } from "../src/lib/local-db/purchase-repository";
+import { LocalSalesRepository } from "../src/lib/local-db/sales-repository";
+import { LocalCashRepository } from "../src/lib/local-db/cash-repository";
+import { LocalExpenseRepository } from "../src/lib/local-db/expense-repository";
+
+class SqlJsAdapter {
+  constructor(private readonly raw: Database) {}
+  async exec(sql: string): Promise<void> { this.raw.exec(sql); }
+  async run(sql: string, params: readonly unknown[] = []) {
+    this.raw.run(sql, [...params] as never[]);
+    const row = this.raw.exec("SELECT changes() AS changes, last_insert_rowid() AS lastInsertRowId")[0]?.values[0];
+    return { changes: Number(row?.[0] ?? 0), lastInsertRowId: Number(row?.[1] ?? 0) };
+  }
+  async get<T>(sql: string, params: readonly unknown[] = []): Promise<T | undefined> {
+    const statement = this.raw.prepare(sql);
+    try {
+      statement.bind([...params] as never[]);
+      if (!statement.step()) return undefined;
+      return statement.getAsObject() as T;
+    } finally { statement.free(); }
+  }
+  async all<T>(sql: string, params: readonly unknown[] = []): Promise<T[]> {
+    const statement = this.raw.prepare(sql);
+    try {
+      statement.bind([...params] as never[]);
+      const rows: T[] = [];
+      while (statement.step()) rows.push(statement.getAsObject() as T);
+      return rows;
+    } finally { statement.free(); }
+  }
+  async transaction<T>(work: (tx: SqlJsAdapter) => Promise<T>): Promise<T> {
+    this.raw.run("BEGIN IMMEDIATE");
+    try {
+      const result = await work(this);
+      this.raw.run("COMMIT");
+      return result;
+    } catch (error) {
+      this.raw.run("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+async function fixture() {
+  const SQL = await initSqlJs();
+  const raw = new SQL.Database();
+  raw.run("PRAGMA foreign_keys = ON");
+  raw.exec(readFileSync("desktop/database/migrations/0001_local_core.sql", "utf8"));
+  raw.exec(readFileSync("desktop/database/migrations/0002_accounting_returns_cash.sql", "utf8"));
+  const db = new SqlJsAdapter(raw);
+  const products = new LocalProductRepository(db);
+  const parties = new LocalPartyRepository(db);
+  const purchases = new LocalPurchaseRepository(db);
+  const sales = new LocalSalesRepository(db);
+  const cash = new LocalCashRepository(db);
+  const expenses = new LocalExpenseRepository(db);
+  const product = await products.create({ name: "Test item", salePriceMinor: 1000, purchaseCostMinor: 500 });
+  const supplier = await parties.create("supplier", { name: "Test supplier" });
+  return { db, raw, products, parties, purchases, sales, cash, expenses, product, supplier };
+}
+
+test("SQLite migrations create the expected schema and enforce foreign keys", async () => {
+  const f = await fixture();
+  assert.equal((await f.db.get<{ user_version: number }>("PRAGMA user_version"))?.user_version, 2);
+  assert.equal((await f.db.get<{ foreign_keys: number }>("PRAGMA foreign_keys"))?.foreign_keys, 1);
+  assert.ok(await f.db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='journal_entries'"));
+  f.raw.close();
+});
+
+test("cash purchases, sales and expenses roll back without an open cash session", async () => {
+  const f = await fixture();
+  await assert.rejects(
+    f.purchases.createPosted({ referenceNo: "P-CASH-FAIL", paidMinor: 500, paymentMethod: "cash",
+      lines: [{ productId: f.product.id, quantityMilli: 1000, unitCostMinor: 500 }] }),
+    /Open a cash register session/,
+  );
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM purchases"))?.n, 0);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM payments"))?.n, 0);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 0);
+
+  await f.purchases.createPosted({ referenceNo: "P-SEED",
+    lines: [{ productId: f.product.id, quantityMilli: 10000, unitCostMinor: 500 }] });
+  await assert.rejects(
+    f.sales.createPosted({ receiptNo: "S-CASH-FAIL", paidMinor: 1000, paymentMethod: "cash",
+      lines: [{ productId: f.product.id, quantityMilli: 1000 }] }),
+    /Open a cash register session/,
+  );
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales"))?.n, 0);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 10000);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_outbox WHERE entity_type='sale'"))?.n, 0);
+
+  await assert.rejects(f.expenses.createPosted({ title: "Rent", category: "Office", amountMinor: 200, method: "cash" }),
+    /Open a cash register session/);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM expenses"))?.n, 0);
+  f.raw.close();
+});
+
+test("posted sale, purchase and expense keep stock, cash and journals consistent", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-SEED",
+    lines: [{ productId: f.product.id, quantityMilli: 10000, unitCostMinor: 500 }] });
+  await f.cash.open("C-001", 5000);
+  const sale = await f.sales.createPosted({ receiptNo: "S-001", paidMinor: 1000, paymentMethod: "cash",
+    lines: [{ productId: f.product.id, quantityMilli: 1000 }] });
+  assert.equal(sale.total_minor, 1000);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 9000);
+
+  await f.purchases.createPosted({ referenceNo: "P-002", paidMinor: 500, paymentMethod: "cash",
+    lines: [{ productId: f.product.id, quantityMilli: 1000, unitCostMinor: 500 }] });
+  await f.expenses.createPosted({ title: "Office expense", category: "Office", amountMinor: 200, method: "cash" });
+
+  const journal = await f.db.get<{ debits: number; credits: number }>(
+    "SELECT SUM(debit_minor) AS debits, SUM(credit_minor) AS credits FROM journal_lines");
+  assert.equal(journal?.debits, journal?.credits);
+  assert.ok((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM journal_entries WHERE status='posted'"))?.n === 4);
+
+  const closed = await f.cash.close(4800);
+  assert.equal(closed.expected_closing_minor, 4800);
+  assert.equal(closed.difference_minor, 0);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 10000);
+  f.raw.close();
+});
+
+test("duplicate cart lines cannot oversell available inventory", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-ONE",
+    lines: [{ productId: f.product.id, quantityMilli: 1000, unitCostMinor: 500 }] });
+  await assert.rejects(f.sales.createPosted({ receiptNo: "S-OVER", paidMinor: 0,
+    lines: [
+      { productId: f.product.id, quantityMilli: 700 },
+      { productId: f.product.id, quantityMilli: 700 },
+    ] }), /Insufficient stock/);
+  assert.equal((await f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sales"))?.n, 0);
+  assert.equal((await f.products.stockBalance(f.product.id)).quantityMilli, 1000);
+  f.raw.close();
+});
