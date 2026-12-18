@@ -260,6 +260,57 @@ export default function LocalDesktopApp() {
   }
 
 
+  const loadSalesReturns = useCallback(async (activeStore: LocalStore) => {
+    setSalesReturns(await activeStore.salesReturns.list(100, 0));
+  }, []);
+
+  async function selectReturnSale(saleId: string) {
+    setReturnSaleId(saleId);
+    setReturnItemId("");
+    setReturnRefund("");
+    if (!store || !saleId) { setReturnItems([]); return; }
+    try {
+      setReturnItems(await store.salesReturns.saleItems(saleId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "د رسید توکي ونه لوستل شول.");
+    }
+  }
+
+  async function saveSalesReturn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!store || !profile || !returnSaleId || !returnItemId) return;
+    const item = returnItems.find(row => row.id === returnItemId);
+    const quantity = Number(returnQuantity);
+    const refund = Number(returnRefund);
+    const quantityMilli = Math.round(quantity * 1000);
+    if (!item || !Number.isFinite(quantity) || quantity <= 0 ||
+        !Number.isSafeInteger(quantityMilli) || Math.abs(quantity * 1000 - quantityMilli) > 1e-7 ||
+        quantityMilli > item.quantity_milli - item.returned_quantity_milli) {
+      setError("د بېرته اخیستلو مقدار د اصلي رسید له پاتې مقدار سره برابر نه دی."); return;
+    }
+    if (!Number.isFinite(refund) || refund < 0 || !Number.isSafeInteger(refund * multiplier)) {
+      setError("د بېرته ورکړې پیسې په سمه توګه ولیکئ."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await store.salesReturns.createPosted({
+        returnNo: "RET-" + Date.now(),
+        saleId: returnSaleId,
+        lines: [{ saleItemId: returnItemId, quantityMilli, restock: returnRestock }],
+        refundMinor: Math.round(refund * multiplier),
+        refundMethod: returnMethod,
+        reason: returnReason || null,
+      });
+      setReturnQuantity("1"); setReturnRefund(""); setReturnReason("");
+      setReturnItemId("");
+      await Promise.all([loadSalesReturns(store), loadSales(store), loadProducts(store, search), loadCash(store)]);
+      setReturnItems(await store.salesReturns.saleItems(returnSaleId));
+      setNotice("د پلور بېرته اخیستل ثبت شول؛ موجودي، صندوق او حسابداري تازه شول.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "بېرته اخیستل ثبت نه شول.");
+    } finally { setBusy(false); }
+  }
+
   async function openCashSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if(!store||!profile)return;
     const amount=Number(cashOpening);
