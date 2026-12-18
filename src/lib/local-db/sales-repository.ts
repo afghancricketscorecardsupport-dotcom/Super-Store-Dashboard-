@@ -41,7 +41,9 @@ export class LocalSalesRepository {
         const customer = await tx.get<{id:string}>("SELECT id FROM customers WHERE id = ?", [input.customerId]);
         if (!customer) throw new Error("Selected customer was not found.");
       }
-      const normalized = [];\n      const reservedByProduct = new Map<string, number>();\n      for (const line of input.lines) {
+      const normalized = [];
+      const reservedByProduct = new Map<string, number>();
+      for (const line of input.lines) {
         if (!line.productId.trim() || !Number.isSafeInteger(line.quantityMilli) || line.quantityMilli <= 0) throw new Error("Each sale line needs a product and positive milli-unit quantity.");
         const product = await tx.get<{id:string;name:string;sale_price_minor:number;purchase_cost_minor:number;is_active:number}>(
           "SELECT id,name,sale_price_minor,purchase_cost_minor,is_active FROM products WHERE id = ?", [line.productId]);
@@ -54,7 +56,10 @@ export class LocalSalesRepository {
         const lineTotal = gross - lineDiscount;
         const current = await tx.get<{quantity_milli:number}>(
           "SELECT COALESCE(SUM(quantity_delta_milli),0) AS quantity_milli FROM stock_movements WHERE product_id = ?", [product.id]);
-        const alreadyReserved = reservedByProduct.get(product.id) ?? 0;\n        const requestedTotal = alreadyReserved + line.quantityMilli;\n        if ((current?.quantity_milli ?? 0) < requestedTotal) throw new Error(`Insufficient stock for ${product.name}.`);\n        reservedByProduct.set(product.id, requestedTotal);
+        const alreadyReserved = reservedByProduct.get(product.id) ?? 0;
+        const requestedTotal = alreadyReserved + line.quantityMilli;
+        if ((current?.quantity_milli ?? 0) < requestedTotal) throw new Error(`Insufficient stock for ${product.name}.`);
+        reservedByProduct.set(product.id, requestedTotal);
         normalized.push({product, quantityMilli:line.quantityMilli, unitPrice, lineDiscount, lineTotal,
           costTotal:Math.round(line.quantityMilli * product.purchase_cost_minor / 1000)});
       }
