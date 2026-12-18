@@ -13,7 +13,7 @@ export class LocalExpenseRepository{
   return this.db.transaction(async tx=>{
    if(method==="cash"){
     const session=await tx.get<{id:string}>("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1");
-    if(session===undefined)throw new Error("Open a cash register session before recording a cash expense.");
+    if(!session)throw new Error("Open a cash register session before recording a cash expense.");
    }
    const cashSession=method==="cash"?await tx.get<{id:string}>("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1"):null;
    await tx.run("INSERT INTO expenses (id,title,category,amount_minor,note,occurred_at,created_at) VALUES (?,?,?,?,?,?,?)",[expenseId,title,category,input.amountMinor,input.note?.trim()||null,occurredAt,stamp]);
