@@ -40,6 +40,15 @@ export default function LocalDesktopApp() {
   const [saleMethod, setSaleMethod] = useState("cash");
   const [saleLines, setSaleLines] = useState([{ productId: "", quantity: "1" }]);
   const [sales, setSales] = useState<Awaited<ReturnType<LocalStore["sales"]["list"]>>>([]);
+  const [salesReturns,setSalesReturns] = useState<Awaited<ReturnType<LocalStore["salesReturns"]["list"]>>>([]);
+  const [returnSaleId,setReturnSaleId] = useState("");
+  const [returnItems,setReturnItems] = useState<Awaited<ReturnType<LocalStore["salesReturns"]["saleItems"]>>>([]);
+  const [returnItemId,setReturnItemId] = useState("");
+  const [returnQuantity,setReturnQuantity] = useState("1");
+  const [returnRefund,setReturnRefund] = useState("");
+  const [returnMethod,setReturnMethod] = useState("cash");
+  const [returnReason,setReturnReason] = useState("");
+  const [returnRestock,setReturnRestock] = useState(true);
   const [cashSession, setCashSession] = useState<Awaited<ReturnType<LocalStore["cash"]["current"]>>>(null);
   const [cashSessions, setCashSessions] = useState<Awaited<ReturnType<LocalStore["cash"]["list"]>>>([]);
   const [cashEntries, setCashEntries] = useState<Awaited<ReturnType<LocalStore["cash"]["entries"]>>>([]);
@@ -116,13 +125,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore), loadCash(localStore), loadExpenses(localStore)]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore), loadSalesReturns(localStore), loadCash(localStore), loadExpenses(localStore)]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadCash, loadExpenses]);
+  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadSalesReturns, loadCash, loadExpenses]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -137,7 +146,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store), loadCash(store), loadExpenses(store)]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store), loadSalesReturns(store), loadCash(store), loadExpenses(store)]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
@@ -398,6 +407,20 @@ export default function LocalDesktopApp() {
           {sales.length ? <div className="local-table-wrap"><table><thead><tr><th>رسید</th><th>نېټه</th><th>ټول مبلغ</th><th>ترلاسه شوي</th><th>پاتې پور</th></tr></thead><tbody>{sales.map(s=><tr key={s.id}><td>{s.receipt_no}</td><td>{new Date(s.occurred_at).toLocaleDateString("ps-AF")}</td><td>{formatMoney(s.total_minor,profile)}</td><td>{formatMoney(s.paid_minor,profile)}</td><td>{formatMoney(s.total_minor-s.paid_minor,profile)}</td></tr>)}</tbody></table></div> : <div className="local-empty">تر اوسه پلور نه دی ثبت شوی.</div>}
         </section>
 
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د پلور بېرته اخیستل</h2><p>د اصلي رسید له مخې توکی بېرته واخلئ؛ موجودي او حسابداري په یوه معامله کې ثبتېږي.</p></div><span className="local-currency">{salesReturns.length} بېرته اخیستل</span></div>
+          <form className="local-purchase-form" onSubmit={saveSalesReturn}>
+            <label>اصلي رسید<select required value={returnSaleId} onChange={e=>void selectReturnSale(e.target.value)}><option value="">رسید وټاکئ</option>{sales.map(s=><option key={s.id} value={s.id}>{s.receipt_no} · {formatMoney(s.total_minor,profile)}</option>)}</select></label>
+            <label>د رسید توکی<select required value={returnItemId} onChange={e=>setReturnItemId(e.target.value)}><option value="">توکی وټاکئ</option>{returnItems.filter(i=>i.quantity_milli>i.returned_quantity_milli).map(i=><option key={i.id} value={i.id}>{i.product_name_snapshot} · پاتې مقدار {((i.quantity_milli-i.returned_quantity_milli)/1000).toLocaleString()}</option>)}</select></label>
+            <label>بېرته اخیستل کېدونکی مقدار<input required type="number" min="0.001" step="0.001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></label>
+            <label>بېرته ورکول کېدونکې پیسې ({profile.base_currency})<input required type="number" min="0" step={1/multiplier} value={returnRefund} onChange={e=>setReturnRefund(e.target.value)}/></label>
+            <label>د پیسو د بېرته ورکولو طریقه<select value={returnMethod} onChange={e=>setReturnMethod(e.target.value)}><option value="cash">نغدې</option><option value="bank_transfer">بانکي لېږد</option><option value="card">کارت</option><option value="other">نور</option></select></label>
+            <label>د توکي حالت<select value={returnRestock?"yes":"no"} onChange={e=>setReturnRestock(e.target.value==="yes")}><option value="yes">بېرته موجودۍ ته ورزیات شي</option><option value="no">موجودۍ ته دې نه ورزیاتېږي</option></select></label>
+            <label>د بېرته اخیستلو دلیل<input maxLength={240} value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="اختیاري"/></label>
+            <button className="local-primary" disabled={busy||!returnItemId}>{busy?"ثبتېږي…":"بېرته اخیستل ثبت کړئ"}</button>
+          </form>
+          {salesReturns.length?<div className="local-table-wrap"><table><thead><tr><th>شمېره</th><th>اصلي پلور</th><th>ټول مبلغ</th><th>بېرته ورکړې پیسې</th><th>نېټه</th></tr></thead><tbody>{salesReturns.map(r=><tr key={r.id}><td>{r.return_no}</td><td>{sales.find(s=>s.id===r.sale_id)?.receipt_no||"—"}</td><td>{formatMoney(r.subtotal_minor,profile)}</td><td>{formatMoney(r.refund_minor,profile)}</td><td>{new Date(r.occurred_at).toLocaleDateString("ps-AF")}</td></tr>)}</tbody></table></div>:<div className="local-empty">تر اوسه بېرته اخیستل نه دي ثبت شوي.</div>}
+        </section>
         <section className="local-card">
           <div className="local-section-head"><div><h2>د نغدو صندوق مدیریت</h2><p>د کاري ناستې پرانیستل، نغدي داخل/خارج، او د ورځې په پای کې تړل.</p></div><span className="local-currency">{cashSession?"صندوق پرانیستی":"صندوق تړلی"}</span></div>
           {!cashSession ? <form className="local-purchase-form" onSubmit={openCashSession}>
