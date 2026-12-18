@@ -276,7 +276,7 @@ test("financial report rejects invalid date ranges and reports outstanding balan
   await assert.rejects(f.reports.profitAndLoss("2026-12-20", "2026-12-01"), /valid report date range/);
   await f.purchases.createPosted({ referenceNo: "P-DEBT", supplierId: f.supplier.id, paidMinor: 200,
     paymentMethod: "bank_transfer", lines: [{ productId: f.product.id, quantityMilli: 1000, unitCostMinor: 500 }] });
-  const sale = await f.sales.createPosted({ receiptNo: "S-DEBT", paidMinor: 300,
+  const sale = await f.sales.createPosted({ receiptNo: "S-DEBT", paidMinor: 300, paymentMethod: "bank_transfer",
     lines: [{ productId: f.product.id, quantityMilli: 1000, unitPriceMinor: 1000 }] });
   const balances = await f.reports.balances();
   assert.equal(balances.customerReceivablesMinor, 700);
