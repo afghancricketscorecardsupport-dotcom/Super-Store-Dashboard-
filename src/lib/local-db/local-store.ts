@@ -8,6 +8,7 @@ import { LocalSalesRepository } from "./sales-repository";
 import { LocalCashRepository } from "./cash-repository";
 import { LocalExpenseRepository } from "./expense-repository";
 import { LocalSalesReturnRepository } from "./sales-return-repository";
+import { LocalReportRepository } from "./report-repository";
 import type { SqliteDatabase } from "./migration-runner";
 
 export type LocalStore = {
@@ -20,6 +21,7 @@ export type LocalStore = {
   cash: LocalCashRepository;
   expenses: LocalExpenseRepository;
   salesReturns: LocalSalesReturnRepository;
+  reports: LocalReportRepository;
 };
 
 let storePromise: Promise<LocalStore> | undefined;
@@ -48,6 +50,7 @@ export function getLocalStore(): Promise<LocalStore> {
       cash: new LocalCashRepository(database),
       expenses: new LocalExpenseRepository(database),
       salesReturns: new LocalSalesReturnRepository(database),
+      reports: new LocalReportRepository(database),
     }).catch(error => {
       storePromise = undefined;
       throw error;
