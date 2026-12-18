@@ -49,6 +49,12 @@ export default function LocalDesktopApp() {
   const [cashDirection, setCashDirection] = useState<"in"|"out">("in");
   const [cashAmount, setCashAmount] = useState("");
   const [cashReason, setCashReason] = useState("");
+  const [expenses, setExpenses] = useState<Awaited<ReturnType<LocalStore["expenses"]["list"]>>>([]);
+  const [expenseTitle, setExpenseTitle] = useState("");
+  const [expenseCategory, setExpenseCategory] = useState("عمومي");
+  const [expenseAmount, setExpenseAmount] = useState("");
+  const [expenseMethod, setExpenseMethod] = useState("cash");
+  const [expenseNote, setExpenseNote] = useState("");
   const [purchases, setPurchases] = useState<Awaited<ReturnType<LocalStore["purchases"]["list"]>>>([]);
   const [partyKind, setPartyKind] = useState<PartyKind>("customer");
   const [partyName, setPartyName] = useState("");
@@ -92,6 +98,10 @@ export default function LocalDesktopApp() {
     setCashSessions(await activeStore.cash.list(30));
     setCashEntries(current ? await activeStore.cash.entries(current.id) : []);
   }, []);
+  const loadExpenses = useCallback(async (activeStore: LocalStore) => {
+    setExpenses(await activeStore.expenses.list(100,0));
+  }, []);
+
 
   const loadParties = useCallback(async (activeStore: LocalStore, kind: PartyKind, term = "") => {
     const rows = await activeStore.parties.list(kind, term, 200, 0);
@@ -106,13 +116,13 @@ export default function LocalDesktopApp() {
       setStore(localStore);
       setProfile(business ?? null);
       if (business) {
-        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore), loadCash(localStore)]);
+        await Promise.all([loadProducts(localStore), loadCategories(localStore), loadParties(localStore, "customer"), loadParties(localStore, "supplier"), loadPurchases(localStore), loadSales(localStore), loadCash(localStore), loadExpenses(localStore)]);
       }
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : "د محلي ډیټابېس لوستل ناکام شول.");
     });
     return () => { active = false; };
-  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadCash]);
+  }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadCash, loadExpenses]);
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -127,7 +137,7 @@ export default function LocalDesktopApp() {
       });
       setProfile(saved);
       setNotice("د کاروبار معلومات په همدې کمپیوټر کې خوندي شول.");
-      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store), loadCash(store)]);
+      await Promise.all([loadProducts(store), loadCategories(store), loadParties(store, "customer"), loadParties(store, "supplier"), loadPurchases(store), loadSales(store), loadCash(store), loadExpenses(store)]);
     } catch (err) { setError(err instanceof Error ? err.message : "معلومات خوندي نه شول."); }
     finally { setBusy(false); }
   }
@@ -268,6 +278,16 @@ export default function LocalDesktopApp() {
     catch(err){setError(err instanceof Error?err.message:"صندوق وتړل نه شو.");}
     finally{setBusy(false);}
   }
+
+  async function saveExpense(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(!store||!profile)return;
+    const amount=Number(expenseAmount);
+    if(!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(amount*multiplier)){setError("د لګښت اندازه سمه ولیکئ.");return;}
+    setBusy(true);setError("");setNotice("");
+    try{await store.expenses.createPosted({title:expenseTitle,category:expenseCategory,amountMinor:Math.round(amount*multiplier),method:expenseMethod,note:expenseNote||null});setExpenseTitle("");setExpenseAmount("");setExpenseNote("");await Promise.all([loadExpenses(store),loadCash(store)]);setNotice("لګښت ثبت شو او حسابداري ورسره تازه شوه.");}
+    catch(err){setError(err instanceof Error?err.message:"لګښت ثبت نه شو.");}
+    finally{setBusy(false);}
+  }
   async function addParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!store) return;
@@ -301,7 +321,20 @@ export default function LocalDesktopApp() {
         </form>
       </section> : <>
         <section className="local-welcome"><div><span className="local-eyebrow">د مالک کاري ځای</span><h1>{profile.business_name}</h1><p>ستاسې معلومات په دې وسیله کې محلي ساتل کېږي.</p></div><span className="local-currency">{profile.base_currency}</span></section>
-                <section className="local-card">
+                
+        <section className="local-card">
+          <div className="local-section-head"><div><h2>د لګښتونو مدیریت</h2><p>د کاروبار لګښتونه، د تادیې طریقه او حسابداري ثبت کړئ.</p></div><span className="local-currency">{expenses.length} لګښتونه</span></div>
+          <form className="local-purchase-form" onSubmit={saveExpense}>
+            <label>د لګښت عنوان<input required maxLength={160} value={expenseTitle} onChange={e=>setExpenseTitle(e.target.value)} placeholder="لکه: د دوکان کرایه"/></label>
+            <label>کټګوري<input required maxLength={100} value={expenseCategory} onChange={e=>setExpenseCategory(e.target.value)} placeholder="لکه: کرایه، برېښنا، ترانسپورت"/></label>
+            <label>مبلغ ({profile.base_currency})<input required type="number" min={1/multiplier} step={1/multiplier} value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)}/></label>
+            <label>د تادیې طریقه<select value={expenseMethod} onChange={e=>setExpenseMethod(e.target.value)}><option value="cash">نغدې</option><option value="bank_transfer">بانکي لېږد</option><option value="card">کارت</option><option value="other">نور</option></select></label>
+            <label>یادښت<input maxLength={500} value={expenseNote} onChange={e=>setExpenseNote(e.target.value)} placeholder="اختیاري"/></label>
+            <button className="local-primary" disabled={busy}>لګښت ثبت کړئ</button>
+          </form>
+          {expenses.length>0?<div className="local-table-wrap"><table><thead><tr><th>عنوان</th><th>کټګوري</th><th>مبلغ</th><th>نېټه</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.title}</td><td>{item.category}</td><td>{formatMoney(item.amount_minor,profile)}</td><td>{new Date(item.occurred_at).toLocaleDateString("ps-AF")}</td></tr>)}</tbody></table></div>:<div className="local-empty">تر اوسه لګښت نه دی ثبت شوی.</div>}
+        </section>
+<section className="local-card">
           <div className="local-section-head"><div><h2>د توکو کټګورۍ</h2><p>د توکو د منظم وېش لپاره کټګورۍ جوړې کړئ.</p></div><span className="local-currency">{categories.length} کټګورۍ</span></div>
           <form className="local-category-form" onSubmit={addCategory}>
             <label>د کټګورۍ نوم<input required maxLength={100} value={categoryName} onChange={e=>setCategoryName(e.target.value)} placeholder="لکه: خوراکي توکي"/></label>
