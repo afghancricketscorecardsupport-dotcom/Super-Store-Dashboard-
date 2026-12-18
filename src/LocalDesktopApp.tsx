@@ -98,6 +98,10 @@ export default function LocalDesktopApp() {
     setPurchases(await activeStore.purchases.list(100, 0));
   }, []);
 
+  const loadSalesReturns = useCallback(async (activeStore: LocalStore) => {
+    setSalesReturns(await activeStore.salesReturns.list(100, 0));
+  }, []);
+
   const loadSales = useCallback(async (activeStore: LocalStore) => {
     setSales(await activeStore.sales.list(100, 0));
   }, []);
@@ -259,10 +263,6 @@ export default function LocalDesktopApp() {
     finally { setBusy(false); }
   }
 
-
-  const loadSalesReturns = useCallback(async (activeStore: LocalStore) => {
-    setSalesReturns(await activeStore.salesReturns.list(100, 0));
-  }, []);
 
   async function selectReturnSale(saleId: string) {
     setReturnSaleId(saleId);
