@@ -9,6 +9,7 @@ import { LocalSalesRepository } from "../src/lib/local-db/sales-repository";
 import { LocalCashRepository } from "../src/lib/local-db/cash-repository";
 import { LocalExpenseRepository } from "../src/lib/local-db/expense-repository";
 import { LocalSalesReturnRepository } from "../src/lib/local-db/sales-return-repository";
+import { LocalReportRepository } from "../src/lib/local-db/report-repository";
 
 class SqlJsAdapter {
   constructor(private readonly raw: Database) {}
@@ -62,9 +63,10 @@ async function fixture() {
   const cash = new LocalCashRepository(db);
   const expenses = new LocalExpenseRepository(db);
   const salesReturns = new LocalSalesReturnRepository(db);
+  const reports = new LocalReportRepository(db);
   const product = await products.create({ name: "Test item", salePriceMinor: 1000, purchaseCostMinor: 500 });
   const supplier = await parties.create("supplier", { name: "Test supplier" });
-  return { db, raw, products, parties, purchases, sales, cash, expenses, salesReturns, product, supplier };
+  return { db, raw, products, parties, purchases, sales, cash, expenses, salesReturns, reports, product, supplier };
 }
 
 test("SQLite migrations create the expected schema and enforce foreign keys", async () => {
@@ -231,5 +233,53 @@ test("cash refund is reflected in the cash session closing balance", async () =>
   const closed = await f.cash.close(6500);
   assert.equal(closed.expected_closing_minor, 6500);
   assert.equal(closed.difference_minor, 0);
+  f.raw.close();
+});
+
+
+test("financial reports reconcile posted sales, returns, cost and expenses by date", async () => {
+  const f = await fixture();
+  await f.purchases.createPosted({ referenceNo: "P-REPORT",
+    occurredAt: "2026-12-01T10:00:00.000Z",
+    lines: [{ productId: f.product.id, quantityMilli: 4000, unitCostMinor: 500 }] });
+  await f.cash.open("C-REPORT", 0);
+  const sale = await f.sales.createPosted({ receiptNo: "S-REPORT", paidMinor: 2000,
+    paymentMethod: "cash", occurredAt: "2026-12-10T10:00:00.000Z",
+    lines: [{ productId: f.product.id, quantityMilli: 2000, unitPriceMinor: 1000 }] });
+  const item = await f.db.get<{ id: string }>("SELECT id FROM sale_items WHERE sale_id=?", [sale.id]);
+  assert.ok(item?.id);
+  await f.salesReturns.createPosted({ returnNo: "R-REPORT", saleId: sale.id, refundMinor: 500,
+    refundMethod: "cash", occurredAt: "2026-12-11T10:00:00.000Z",
+    lines: [{ saleItemId: item.id, quantityMilli: 500, restock: true }] });
+  await f.expenses.createPosted({ title: "Rent", category: "Office", amountMinor: 200,
+    method: "cash", occurredAt: "2026-12-12T10:00:00.000Z" });
+
+  const report = await f.reports.profitAndLoss("2026-12-10", "2026-12-12");
+  assert.equal(report.salesMinor, 2000);
+  assert.equal(report.salesReturnsMinor, 500);
+  assert.equal(report.netSalesMinor, 1500);
+  assert.equal(report.costOfGoodsSoldMinor, 750);
+  assert.equal(report.grossProfitMinor, 750);
+  assert.equal(report.operatingExpensesMinor, 200);
+  assert.equal(report.netProfitMinor, 550);
+
+  const inventory = await f.reports.inventoryValuation();
+  assert.equal(inventory.length, 1);
+  assert.equal(inventory[0].quantityMilli, 2500);
+  assert.equal(inventory[0].averageCostMinor, 500);
+  assert.equal(inventory[0].valueMinor, 1250);
+  f.raw.close();
+});
+
+test("financial report rejects invalid date ranges and reports outstanding balances", async () => {
+  const f = await fixture();
+  await assert.rejects(f.reports.profitAndLoss("2026-12-20", "2026-12-01"), /valid report date range/);
+  await f.purchases.createPosted({ referenceNo: "P-DEBT", supplierId: f.supplier.id, paidMinor: 200,
+    paymentMethod: "bank_transfer", lines: [{ productId: f.product.id, quantityMilli: 1000, unitCostMinor: 500 }] });
+  const sale = await f.sales.createPosted({ receiptNo: "S-DEBT", paidMinor: 300,
+    lines: [{ productId: f.product.id, quantityMilli: 1000, unitPriceMinor: 1000 }] });
+  const balances = await f.reports.balances();
+  assert.equal(balances.customerReceivablesMinor, 700);
+  assert.equal(balances.supplierPayablesMinor, 300);
   f.raw.close();
 });
