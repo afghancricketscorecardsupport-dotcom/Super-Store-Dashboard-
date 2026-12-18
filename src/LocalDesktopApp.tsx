@@ -81,6 +81,11 @@ export default function LocalDesktopApp() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + "01");
+  const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
+  const [profitLoss, setProfitLoss] = useState<Awaited<ReturnType<LocalStore["reports"]["profitAndLoss"]>> | null>(null);
+  const [inventoryReport, setInventoryReport] = useState<Awaited<ReturnType<LocalStore["reports"]["inventoryValuation"]>>>([]);
+  const [balanceReport, setBalanceReport] = useState<Awaited<ReturnType<LocalStore["reports"]["balances"]>> | null>(null);
 
   const loadCategories = useCallback(async (activeStore: LocalStore) => {
     setCategories(await activeStore.workspace.listCategories());
@@ -136,6 +141,21 @@ export default function LocalDesktopApp() {
     });
     return () => { active = false; };
   }, [loadProducts, loadParties, loadCategories, loadPurchases, loadSales, loadSalesReturns, loadCash, loadExpenses]);
+
+  async function refreshReports() {
+    if (!store) return;
+    setBusy(true); setError("");
+    try {
+      const [pl, inventory, balances] = await Promise.all([
+        store.reports.profitAndLoss(reportFrom, reportTo),
+        store.reports.inventoryValuation(),
+        store.reports.balances(),
+      ]);
+      setProfitLoss(pl); setInventoryReport(inventory); setBalanceReport(balances);
+      setNotice("راپورونه د محلي ډیټابېس له ثبتونو تازه شول.");
+    } catch (err) { setError(err instanceof Error ? err.message : "راپورونه ونه لوستل شول."); }
+    finally { setBusy(false); }
+  }
 
   const currencyExponent = profile?.currency_exponent ?? 2;
   const multiplier = useMemo(() => 10 ** currencyExponent, [currencyExponent]);
@@ -495,7 +515,24 @@ export default function LocalDesktopApp() {
           <div className="local-section-head"><div><h3>پخوانۍ ناستې</h3></div></div>
           {cashSessions.length>0?<div className="local-table-wrap"><table><thead><tr><th>شمېره</th><th>حالت</th><th>تمه شوې نغدې</th><th>حقیقي نغدې</th><th>توپیر</th></tr></thead><tbody>{cashSessions.map(session=><tr key={session.id}><td>{session.session_no}</td><td>{session.status==="open"?"پرانیستی":"تړلی"}</td><td>{formatMoney(session.expected_closing_minor??0,profile)}</td><td>{formatMoney(session.actual_closing_minor??0,profile)}</td><td>{formatMoney(session.difference_minor??0,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">تر اوسه د صندوق ناسته نشته.</div>}
         </section>
-        <section className="local-card">
+                <section className="local-card">
+          <div className="local-section-head"><div><h2>مالي او د موجودۍ راپورونه</h2><p>د ټاکلې مودې ګټه او تاوان، د مشتریانو او عرضه‌کوونکو ټول پورونه، او د موجودۍ اټکلی ارزښت.</p></div></div>
+          <div className="local-stock-form">
+            <label>له نېټې<input type="date" value={reportFrom} max={reportTo} onChange={e=>setReportFrom(e.target.value)}/></label>
+            <label>تر نېټې<input type="date" value={reportTo} min={reportFrom} onChange={e=>setReportTo(e.target.value)}/></label>
+            <button type="button" className="local-primary" disabled={busy||!store} onClick={()=>void refreshReports()}>{busy?"راپور چمتو کېږي…":"راپور تازه کړئ"}</button>
+          </div>
+          {profitLoss&&balanceReport&&<>
+            <div className="local-welcome"><div><strong>د پلور عاید</strong><p>{formatMoney(profitLoss.salesMinor,profile)}</p></div><div><strong>بېرته اخیستل</strong><p>{formatMoney(profitLoss.salesReturnsMinor,profile)}</p></div><div><strong>خالص پلور</strong><p>{formatMoney(profitLoss.netSalesMinor,profile)}</p></div></div>
+            <div className="local-welcome"><div><strong>د توکو لګښت</strong><p>{formatMoney(profitLoss.costOfGoodsSoldMinor,profile)}</p></div><div><strong>ناخالصه ګټه</strong><p>{formatMoney(profitLoss.grossProfitMinor,profile)}</p></div><div><strong>عملیاتي لګښتونه</strong><p>{formatMoney(profitLoss.operatingExpensesMinor,profile)}</p></div><div><strong>خالصه ګټه / تاوان</strong><p>{formatMoney(profitLoss.netProfitMinor,profile)}</p></div></div>
+            <div className="local-welcome"><div><strong>د مشتریانو پاتې پور</strong><p>{formatMoney(balanceReport.customerReceivablesMinor,profile)}</p></div><div><strong>د عرضه‌کوونکو پاتې پور</strong><p>{formatMoney(balanceReport.supplierPayablesMinor,profile)}</p></div></div>
+            <h3>د موجودۍ ارزښت</h3>
+            {inventoryReport.length?<div className="local-table-wrap"><table><thead><tr><th>توکی</th><th>موجودي</th><th>منځنی لګښت</th><th>ارزښت</th></tr></thead><tbody>{inventoryReport.map(item=><tr key={item.productId}><td>{item.productName}</td><td>{(item.quantityMilli/1000).toLocaleString("en-US",{maximumFractionDigits:3})} {item.unitName}</td><td>{formatMoney(item.averageCostMinor,profile)}</td><td>{formatMoney(item.valueMinor,profile)}</td></tr>)}</tbody></table></div>:<div className="local-empty">موجودي نه شته.</div>}
+          </>}
+          <p className="local-muted">یادونه: د پورونو شمېرې د عمومي حسابونو مجموعي بیلانس دی، د هر مشتری/عرضه‌کوونکي جلا حساب نه دی. د موجودۍ ارزښت د محصول د ثبت شوي منځني پېرود لګښت له مخې محاسبه کېږي.</p>
+        </section>
+
+<section className="local-card">
           <div className="local-section-head"><div><h2>د موجودۍ تنظیم</h2><p>د موجودۍ زیاتوالی یا کموالی د دلیل سره ثبت کړئ؛ موجودي له صفر څخه ښکته نه شي تلای.</p></div></div>
           <form className="local-stock-form" onSubmit={adjustStock}>
             <label>توکی<select required value={stockProductId} onChange={e=>setStockProductId(e.target.value)}><option value="">توکی وټاکئ</option>{products.map(product=><option key={product.id} value={product.id}>{product.name} · {(stockBalances[product.id] ?? 0) / 1000}</option>)}</select></label>
